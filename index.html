@@ -209,40 +209,46 @@ async function callChat(payload){
  return {ok:r.ok, data: await r.json().catch(()=>({}))};
 }
 
-let lastAudio=null;
+let lastAudio=null, activeSpeech=null, voiceButton=null;
 const ttsCache=new Map();
 async function speak(text,btn){
- try{
-  if(lastAudio && !lastAudio.paused){lastAudio.pause();lastAudio.currentTime=0;if(btn)btn.textContent="🔊 اسمع";return;}
-  if(lastAudio && lastAudio.dataset.text===text){lastAudio.play();if(btn)btn.textContent="⏸ وقّف";return;}
-  if(btn){btn.disabled=true;btn.textContent="…بجهّز الصوت";}
-  const short=text.slice(0,200);
-  if(ttsCache.has(short)){
-   const a0=new Audio(ttsCache.get(short));a0.dataset.text=text;lastAudio=a0;
-   a0.onended=function(){if(btn)btn.textContent="🔊 اسمع";};
-   await a0.play(); if(btn){btn.textContent="⏸ وقّف";btn.disabled=false;} return;
-  }
-  const res=await Promise.race([
-   callChat({mode:"tts",voice:"Charon",text:short}),
-   new Promise(function(r){setTimeout(function(){r(null);},4000);})
-  ]);
-  if(!res) throw new Error("slow_tts");
-  if(res.data && res.data.audio_base64) ttsCache.set(short,"data:"+(res.data.mime||"audio/wav")+";base64,"+res.data.audio_base64);
-  if(!res.ok || !res.data.audio_base64) throw new Error(res.data.error||"no_audio");
-  const a=new Audio("data:"+(res.data.mime||"audio/wav")+";base64,"+res.data.audio_base64);
-  a.dataset.text=text; lastAudio=a;
-  a.onended=function(){if(btn)btn.textContent="🔊 اسمع";};
-  await a.play();
-  if(btn){btn.textContent="⏸ وقّف";btn.disabled=false;}
- }catch(e){
-  const synth=window.speechSynthesis;
-  if(synth){
-   const u=new SpeechSynthesisUtterance(text.slice(0,800));u.lang="ar-EG";
-   const v=(synth.getVoices()||[]).find(x=>(x.lang||"").indexOf("ar")===0);if(v)u.voice=v;
-   synth.speak(u);
-  } else { status("الصوت مش متاح دلوقتي."); }
-  if(btn){btn.textContent="🔊 اسمع";btn.disabled=false;}
+ if (voiceButton===btn && (lastAudio && !lastAudio.paused || activeSpeech)) {
+  if(lastAudio)lastAudio.pause();
+  if(activeSpeech)window.speechSynthesis.cancel();
+  activeSpeech=null;voiceButton=null;btn.textContent="🔊 اسمع";return;
  }
+ if (voiceButton) {voiceButton.disabled=false;voiceButton.textContent="🔊 اسمع";}
+ if(lastAudio)lastAudio.pause();
+ if(activeSpeech)window.speechSynthesis.cancel();
+ activeSpeech=null;voiceButton=btn;
+ btn.disabled=true;btn.textContent="…بجهّز الصوت";
+ const done=()=>{if(voiceButton===btn){voiceButton=null;activeSpeech=null;btn.disabled=false;btn.textContent="🔊 اسمع";}};
+ const short=text.slice(0,200);
+ const synth=window.speechSynthesis;
+ const ar=synth?.getVoices().find(x=>x.lang.toLowerCase().startsWith("ar"));
+ let wav=ttsCache.get(short);
+ try {
+  if (!wav){
+   const request=callChat({mode:"tts",voice:"Charon",text:short}).then(res=>{
+    if (!res.ok || !res.data?.audio_base64) throw new Error("no_audio");
+    const uri="data:"+(res.data.mime||"audio/wav")+";base64,"+res.data.audio_base64;
+    if(ttsCache.size>=20)ttsCache.delete(ttsCache.keys().next().value);
+    ttsCache.set(short,uri);return uri;
+   });
+   wav=ar ? await Promise.race([request,new Promise(resolve=>setTimeout(()=>resolve(null),4000))]) : await request;
+   if(voiceButton!==btn)return;
+   if(!wav && ar){
+    const u=new SpeechSynthesisUtterance(short);u.voice=ar;u.lang=ar.lang;u.onend=done;
+    u.onerror=()=>{done();status("الصوت العربي مش متاح دلوقتي.");};
+    activeSpeech=u;synth.speak(u);btn.textContent="⏸ وقّف";btn.disabled=false;return;
+   }
+  }
+  if(voiceButton!==btn)return;
+  const a=new Audio(wav);a.dataset.text=text;lastAudio=a;
+  a.onended=done;
+  await a.play();
+  if(voiceButton===btn){btn.textContent="⏸ وقّف";btn.disabled=false;}
+ }catch(e){if(voiceButton===btn){done();status("الصوت مشتغلش. جرّب تاني.");}}
 }
 
 async function makeImage(){
