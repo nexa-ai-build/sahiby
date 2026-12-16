@@ -11,11 +11,12 @@ const CORS = {
 
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
 const PREFERRED = [
+  "gemini-3.8-flash",
+  "gemini-3.5-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-3-flash",
   "gemini-2.5-flash",
   "gemini-2.0-flash",
-  "gemini-2.5-flash-lite",
-  "gemini-2.0-flash-lite",
-  "gemini-1.5-flash",
 ];
 
 function json(body: unknown, status = 200) {
@@ -43,23 +44,53 @@ function systemPrompt(name: string, memories: string[]) {
   return lines.join("\n");
 }
 
-async function pickModel(key: string): Promise<string | null> {
+function firstText(data: any) {
+  const parts = data?.candidates?.[0]?.content?.parts ?? [];
+  return parts.map((p: any) => (p.thought ? "" : p.text ?? "")).join("");
+}
+
+async function listModels(key: string): Promise<string[]> {
+  const res = await fetch(`${GEMINI_BASE}/models?pageSize=100&key=${encodeURIComponent(key)}`);
+  if (!res.ok) return [];
+  const data = await res.json();
+  return (data.models ?? [])
+    .filter((m: any) => (m.supportedGenerationMethods ?? []).includes("generateContent"))
+    .map((m: any) => String(m.name ?? "").replace(/^models\//, ""));
+}
+
+function chooseModel(available: string[]): string {
+  for (const want of PREFERRED) if (available.includes(want)) return want;
+  const flash = available.filter((n) => n.includes("flash") && !n.includes("image") && !n.includes("thinking"));
+  return flash.find((n) => /gemini-3/.test(n)) ?? flash[0] ?? available[0] ?? PREFERRED[0];
+}
+
+async function generate(
+  key: string,
+  model: string,
+  contents: any[],
+  sys: string,
+  temperature: number,
+  maxTokens: number,
+): Promise<{ text?: string; err?: string }> {
   try {
-    const res = await fetch(`${GEMINI_BASE}/models?pageSize=100&key=${encodeURIComponent(key)}`);
-    if (!res.ok) return null;
+    const res = await fetch(
+      `${GEMINI_BASE}/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents,
+          systemInstruction: { parts: [{ text: sys }] },
+          generationConfig: { temperature, maxOutputTokens: maxTokens },
+        }),
+        signal: AbortSignal.timeout(55000),
+      },
+    );
+    if (!res.ok) return { err: `${model}: ${res.status} ${(await res.text()).slice(0, 200)}` };
     const data = await res.json();
-    const names: string[] = (data.models ?? [])
-      .filter((m: any) => (m.supportedGenerationMethods ?? []).includes("generateContent"))
-      .map((m: any) => String(m.name ?? "").replace(/^models\//, ""));
-    if (!names.length) return null;
-    for (const want of PREFERRED) {
-      const hit = names.find((n) => n === want);
-      if (hit) return hit;
-    }
-    const flash = names.find((n) => n.includes("flash") && !n.includes("thinking"));
-    return flash ?? names[0];
-  } catch {
-    return null;
+    return { text: firstText(data) };
+  } catch (e) {
+    return { err: `${model}: ${String(e).slice(0, 120)}` };
   }
 }
 
@@ -93,23 +124,14 @@ Deno.serve(async (req) => {
 
     // ---------- فحص الموديلات ----------
     if (mode === "models") {
-      const res = await fetch(`${GEMINI_BASE}/models?pageSize=100&key=${encodeURIComponent(key)}`);
-      if (!res.ok) {
-        const detail = (await res.text()).slice(0, 300);
-        return json({ error: res.status === 400 || res.status === 403 ? "bad_key" : "model_error", detail }, 502);
+      const available = await listModels(key);
+      if (!available.length) {
+        const probe = await generate(key, PREFERRED[0], [{ role: "user", parts: [{ text: "hi" }] }], "أنت مساعد.", 0.1, 16);
+        const bad = /40[13]|API key|permission/i.test(probe.err ?? "");
+        return json({ error: bad ? "bad_key" : "model_error", detail: probe.err ?? "" }, 502);
       }
-      const data = await res.json();
-      const available: string[] = (data.models ?? [])
-        .filter((m: any) => (m.supportedGenerationMethods ?? []).includes("generateContent"))
-        .map((m: any) => String(m.name ?? "").replace(/^models\//, ""));
-      let chosen = "";
-      for (const want of PREFERRED) {
-        if (available.includes(want)) { chosen = want; break; }
-      }
-      if (!chosen) chosen = available.find((n) => n.includes("flash")) ?? available[0] ?? "";
-      if (chosen) {
-        await sb.from("user_settings").update({ model: chosen, updated_at: new Date().toISOString() }).eq("user_id", user.id);
-      }
+      const chosen = chooseModel(available);
+      await sb.from("user_settings").update({ model: chosen, updated_at: new Date().toISOString() }).eq("user_id", user.id);
       return json({ model: chosen, available });
     }
 
@@ -136,39 +158,26 @@ Deno.serve(async (req) => {
         .join("\n");
       if (!transcript) return json({ saved: [] });
 
-      const model = (settings?.model ?? "").trim() || (await pickModel(key)) || PREFERRED[0];
+      const available = await listModels(key);
+      const model = (settings?.model ?? "").trim() || chooseModel(available);
       const prompt = [
         "استخرج من المحادثة التالية حقائق دائمة ومفيدة عن المستخدم فقط",
         "(اسمه، شغله، مدينته، تفضيلاته، أهدافه، مواعيده، قراراته).",
-        "ممنوع: أي شيء مؤقت أو تافه أو مجرد سؤال عابر. ممنوع تكرار حقائق موجودة.",
+        "ممنوع: أي شيء مؤقت أو تافه أو مجرد سؤال عابر.",
         "ردّ بـ JSON فقط: مصفوفة نصوص عربية، بحد أقصى 3 عناصر، أو [] لو مفيش حاجة تستاهل.",
         "",
         transcript,
       ].join("\n");
 
-      const res = await fetch(`${GEMINI_BASE}/models/${model}:generateContent?key=${encodeURIComponent(key)}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.2, maxOutputTokens: 512 },
-        }),
-      });
-      if (!res.ok) return json({ saved: [], detail: (await res.text()).slice(0, 200) });
+      const out = await generate(key, model, [{ role: "user", parts: [{ text: prompt }] }], "أنت تستخرج حقائق فقط وترد بـ JSON.", 0.2, 512);
+      if (!out.text) return json({ saved: [] });
 
-      const data = await res.json();
-      const raw = (data?.candidates?.[0]?.content?.parts ?? [])
-        .map((p: any) => (p.thought ? "" : p.text ?? ""))
-        .join("")
-        .trim();
-      const cleaned = raw.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
+      const cleaned = out.text.trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
       let facts: string[] = [];
       try {
         const parsed = JSON.parse(cleaned);
         if (Array.isArray(parsed)) facts = parsed.filter((f) => typeof f === "string" && f.trim()).slice(0, 3);
-      } catch {
-        facts = [];
-      }
+      } catch { facts = []; }
 
       const saved: string[] = [];
       if (facts.length) {
@@ -193,6 +202,17 @@ Deno.serve(async (req) => {
       .order("created_at", { ascending: true })
       .limit(40);
 
+    const contents: any[] = (history ?? []).map((m: any) => ({
+      role: m.role === "assistant" ? "model" : "user",
+      parts: [{ text: m.content }],
+    }));
+
+    // Gemini بيرفض أي طلب آخره دور موديل: نشيل الأدوار الأخيرة ونضيف رسالة المستخدم الجديدة
+    while (contents.length && contents[contents.length - 1].role === "model") contents.pop();
+    const incoming = String(body.message ?? "").trim();
+    if (incoming) contents.push({ role: "user", parts: [{ text: incoming }] });
+    if (!contents.length) return json({ error: "empty_conversation" }, 400);
+
     const { data: memRows } = await sb
       .from("memories")
       .select("fact")
@@ -200,96 +220,41 @@ Deno.serve(async (req) => {
       .order("created_at", { ascending: false })
       .limit(30);
 
-    const contents = (history ?? []).map((m: any) => ({
-      role: m.role === "assistant" ? "model" : "user",
-      parts: [{ text: m.content }],
-    }));
-    if (!contents.length) return json({ error: "empty_conversation" }, 400);
-
     const sys = systemPrompt(name, (memRows ?? []).map((m: any) => String(m.fact)));
 
+    const available = await listModels(key);
     const candidates: string[] = [];
     const stored = (settings?.model ?? "").trim();
     if (stored) candidates.push(stored);
+    if (available.length) candidates.push(chooseModel(available));
     for (const m of PREFERRED) if (!candidates.includes(m)) candidates.push(m);
-    const discovered = await pickModel(key);
-    if (discovered && !candidates.includes(discovered)) candidates.push(discovered);
 
-    let upstream: Response | null = null;
-    let lastDetail = "";
-    let lastStatus = 0;
+    const errors: string[] = [];
+    let text = "";
     for (const model of candidates) {
-      const res = await fetch(`${GEMINI_BASE}/models/${model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(key)}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents,
-          systemInstruction: { parts: [{ text: sys }] },
-          generationConfig: { temperature: 0.85, maxOutputTokens: 2048 },
-        }),
-      });
-      if (res.ok && res.body) { upstream = res; break; }
-      lastStatus = res.status;
-      lastDetail = (await res.text()).slice(0, 300);
-      const retryable = res.status === 404 || (res.status === 400 && /model/i.test(lastDetail));
-      if (!retryable) break;
+      const out = await generate(key, model, contents, sys, 0.85, 2048);
+      if (out.text) { text = out.text; break; }
+      errors.push(out.err ?? model);
+      if (/429|quota|RESOURCE_EXHAUSTED|40[13]|API key|permission/i.test(out.err ?? "")) break;
     }
 
-    if (!upstream) {
-      const code = lastStatus === 400 || lastStatus === 403 ? "bad_key"
-        : lastStatus === 429 ? "quota"
+    if (!text.trim()) {
+      const joined = errors.join(" | ");
+      const code = /429|quota|RESOURCE_EXHAUSTED/i.test(joined) ? "quota"
+        : /40[13]|API key|permission/i.test(joined) ? "bad_key"
         : "model_error";
-      return json({ error: code, detail: lastDetail }, 502);
+      return json({ error: code, detail: joined.slice(0, 600) }, 502);
     }
 
-    const encoder = new TextEncoder();
-    const decoder = new TextDecoder();
-    const stream = new ReadableStream({
-      async start(controller) {
-        let full = "";
-        let buffer = "";
-        try {
-          const reader = upstream!.body!.getReader();
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            buffer += decoder.decode(value, { stream: true });
-            let idx: number;
-            while ((idx = buffer.indexOf("\n")) >= 0) {
-              const line = buffer.slice(0, idx).trim();
-              buffer = buffer.slice(idx + 1);
-              if (!line.startsWith("data:")) continue;
-              const payload = line.slice(5).trim();
-              if (!payload || payload === "[DONE]") continue;
-              try {
-                const parsed = JSON.parse(payload);
-                const parts = parsed?.candidates?.[0]?.content?.parts ?? [];
-                for (const part of parts) {
-                  if (part.thought || !part.text) continue;
-                  full += part.text;
-                  controller.enqueue(encoder.encode(part.text));
-                }
-              } catch { /* تجاهل سطر غير مكتمل */ }
-            }
-          }
-        } catch (err) {
-          controller.enqueue(encoder.encode(`\n[انقطع الاتصال: ${String(err).slice(0, 120)}]`));
-        }
-
-        if (full.trim()) {
-          await sb.from("messages").insert({
-            conversation_id: conversationId,
-            user_id: user.id,
-            role: "assistant",
-            content: full,
-          });
-          await sb.from("conversations").update({ updated_at: new Date().toISOString() }).eq("id", conversationId);
-        }
-        controller.close();
-      },
+    await sb.from("messages").insert({
+      conversation_id: conversationId,
+      user_id: user.id,
+      role: "assistant",
+      content: text,
     });
+    await sb.from("conversations").update({ updated_at: new Date().toISOString() }).eq("id", conversationId);
 
-    return new Response(stream, {
+    return new Response(text, {
       headers: { ...CORS, "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
     });
   } catch (err) {
