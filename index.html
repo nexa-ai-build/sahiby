@@ -93,7 +93,8 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
     }
   }
 })();
-let conversationId = crypto.randomUUID();
+let conversationId = localStorage.getItem("sahiby_conv") || crypto.randomUUID();
+localStorage.setItem("sahiby_conv", conversationId);
 let fileText = "";
 let busy = false;
 
@@ -106,6 +107,7 @@ async function restoreSession(){
  if(session) showApp(session.user);
 }
 function showApp(user){
+ loadHistory().catch(()=>{});
  $("auth").style.display="none"; $("app").style.display="flex"; $("accountBar").style.display="flex";
  $("userEmail").textContent=user.email || "حسابك";
 }
@@ -208,12 +210,24 @@ async function callChat(payload){
 }
 
 let lastAudio=null;
+const ttsCache=new Map();
 async function speak(text,btn){
  try{
   if(lastAudio && !lastAudio.paused){lastAudio.pause();lastAudio.currentTime=0;if(btn)btn.textContent="🔊 اسمع";return;}
   if(lastAudio && lastAudio.dataset.text===text){lastAudio.play();if(btn)btn.textContent="⏸ وقّف";return;}
   if(btn){btn.disabled=true;btn.textContent="…بجهّز الصوت";}
-  const res=await callChat({mode:"tts",voice:"Charon",text:text.slice(0,800)});
+  const short=text.slice(0,200);
+  if(ttsCache.has(short)){
+   const a0=new Audio(ttsCache.get(short));a0.dataset.text=text;lastAudio=a0;
+   a0.onended=function(){if(btn)btn.textContent="🔊 اسمع";};
+   await a0.play(); if(btn){btn.textContent="⏸ وقّف";btn.disabled=false;} return;
+  }
+  const res=await Promise.race([
+   callChat({mode:"tts",voice:"Charon",text:short}),
+   new Promise(function(r){setTimeout(function(){r(null);},4000);})
+  ]);
+  if(!res) throw new Error("slow_tts");
+  if(res.data && res.data.audio_base64) ttsCache.set(short,"data:"+(res.data.mime||"audio/wav")+";base64,"+res.data.audio_base64);
   if(!res.ok || !res.data.audio_base64) throw new Error(res.data.error||"no_audio");
   const a=new Audio("data:"+(res.data.mime||"audio/wav")+";base64,"+res.data.audio_base64);
   a.dataset.text=text; lastAudio=a;
@@ -253,7 +267,7 @@ async function makeImage(){
  finally{busy=false;}
 }
 
-function newChat(){conversationId=crypto.randomUUID();$("chat").innerHTML="";status("بدأت محادثة جديدة.");}
+function newChat(){conversationId=crypto.randomUUID();localStorage.setItem("sahiby_conv",conversationId);$("chat").innerHTML="";status("بدأت محادثة جديدة.");}
 async function readFile(event){
  const file=event.target.files[0];if(!file)return;
  $("fileStatus").textContent="جارٍ قراءة "+file.name;
