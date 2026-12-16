@@ -180,6 +180,36 @@
     </div>
 
     <div class="card">
+      <h3 class="card-title">مزودين إضافيين (اختياري)</h3>
+      <p class="card-note">كل واحد بيتفعّل أول ما تحط مفتاحه. من غير مفتاح بيفضل معطّل بهدوء ومش بيأثر على المحادثة.</p>
+      <label class="field">
+        <span class="field-label">Tavily — بحث في الإنترنت بالمصادر (مفعّل)</span>
+        <input id="settings-tavily" type="password" dir="ltr" autocomplete="off" placeholder="tvly-…">
+      </label>
+      <label class="field">
+        <span class="field-label">Deepgram — تحويل الكلام لنص (هيتفعّل قريبًا)</span>
+        <input id="settings-deepgram" type="password" dir="ltr" autocomplete="off" placeholder="deepgram key">
+      </label>
+      <label class="field">
+        <span class="field-label">OCR.space — قراءة الصور (هيتفعّل قريبًا)</span>
+        <input id="settings-ocrspace" type="password" dir="ltr" autocomplete="off" placeholder="ocr key">
+      </label>
+      <label class="field">
+        <span class="field-label">Hugging Face — صور وموديلات (هيتفعّل قريبًا)</span>
+        <input id="settings-hf" type="password" dir="ltr" autocomplete="off" placeholder="hf_…">
+      </label>
+      <label class="field">
+        <span class="field-label">LlamaParse — قراءة PDF متقدم (هيتفعّل قريبًا)</span>
+        <input id="settings-llamaparse" type="password" dir="ltr" autocomplete="off" placeholder="llx-…">
+      </label>
+      <div class="row">
+        <span class="row-label">المحفوظ</span>
+        <span class="row-value" id="settings-extra-state">—</span>
+      </div>
+      <button class="btn btn-ghost" id="btn-save-extra" type="button">حفظ المفاتيح</button>
+    </div>
+
+    <div class="card">
       <h3 class="card-title">الموديل</h3>
       <p class="card-note">الموديل المستخدم في المحادثات. «تلقائي» معناها صاحبي يختار الأنسب المتاح على مفتاحك.</p>
       <label class="field">
