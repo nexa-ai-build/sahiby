@@ -49,7 +49,8 @@ html,body{scrollbar-width:thin;scrollbar-color:#4a3820 #0a0a0a}
  <input id="email" type="email" placeholder="البريد الإلكتروني" autocomplete="email">
  <input id="password" type="password" placeholder="كلمة المرور (8 أحرف على الأقل)" autocomplete="current-password">
  <div class="actions"><button onclick="signIn()">دخول</button><button class="secondary" onclick="signUp()">إنشاء حساب</button></div>
- <p id="authStatus" class="hint">أنشئ حسابك أول مرة، ثم سجّل الدخول.</p>
+ <button class="secondary" id="emailLinkButton" type="button" onclick="sendSignInLink()">ابعتلي لينك دخول على إيميلي</button>
+ <p id="authStatus" class="hint" role="status">أنشئ حسابك أول مرة، ثم سجّل الدخول.</p>
 </section>
 
 <main id="app">
@@ -68,7 +69,7 @@ html,body{scrollbar-width:thin;scrollbar-color:#4a3820 #0a0a0a}
    <button class="secondary" onclick="document.getElementById('file').click()">إرفاق PDF/TXT/MD</button>
    <input id="file" type="file" accept=".pdf,.txt,.md" hidden onchange="readFile(event)">
    <button class="secondary" onclick="voiceInput()">🎙️ صوت</button>
-   <label class="hint"><input id="search" type="checkbox"> بحث ويب (يتطلب Tavily)</label>
+   <label class="hint"><input id="search" type="checkbox"> بحث ويب</label>
    <span id="fileStatus" class="hint"></span>
   </div>
  </div>
@@ -80,19 +81,6 @@ const SUPABASE_ANON_KEY = "sb_publishable_WsIYQ0tvkbUiSexx9O_K9w_WbRn65J-";
 const EDGE_FUNCTION_URL = SUPABASE_URL + "/functions/v1/ai-brain";
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-// الدخول بضغطة واحدة: لو اللينك جاي بتوكن من دالة magic
-(async function () {
-  const h = location.hash || "";
-  if (h.indexOf("access_token=") >= 0) {
-    const p = new URLSearchParams(h.slice(1));
-    const at = p.get("access_token"), rt = p.get("refresh_token");
-    if (at && rt) {
-      try { await sb.auth.setSession({ access_token: at, refresh_token: rt }); } catch (e) {}
-      history.replaceState(null, "", location.pathname);
-      location.reload();
-    }
-  }
-})();
 let conversationId = localStorage.getItem("sahiby_conv") || crypto.randomUUID();
 localStorage.setItem("sahiby_conv", conversationId);
 let fileText = "";
@@ -117,6 +105,18 @@ async function signUp(){
  authStatus("جارٍ إنشاء الحساب...");
  const {error}=await sb.auth.signUp({email,password});
  authStatus(error ? error.message : "تم إرسال طلب التسجيل. افحص بريدك لتأكيد الحساب إذا طُلب ذلك، ثم سجّل الدخول.");
+}
+async function sendSignInLink(){
+ const field=$("email"), email=field.value.trim(), button=$("emailLinkButton");
+ if(!email || !field.checkValidity()) {authStatus("اكتب بريد إلكتروني صحيح الأول.");field.focus();return;}
+ button.disabled=true;
+ authStatus("بنبعت لينك الدخول...");
+ try {
+  const {error}=await sb.auth.signInWithOtp({email,options:{shouldCreateUser:false,emailRedirectTo:new URL('./',location.href).href}});
+  if(error){authStatus(error.status===429 ? "استنى دقيقة وجرب تاني، أو ادخل بكلمة المرور." : "مقدرناش نبعت لينك الدخول. جرّب كلمة المرور.");return;}
+  authStatus("راجع بريدك عشان تفتح لينك الدخول.");
+ } catch {authStatus("تعذر الاتصال. جرّب تاني أو ادخل بكلمة المرور.");}
+ finally {button.disabled=false;}
 }
 async function signIn(){
  const email=$("email").value.trim(), password=$("password").value;
