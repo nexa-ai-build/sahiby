@@ -286,13 +286,15 @@ input:focus, textarea:focus { border-color: var(--gold-dim); box-shadow: 0 0 0 3
 .composer {
   display: flex;
   align-items: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 10px 12px calc(10px + var(--safe-bottom));
   border-top: 1px solid var(--line);
   background: rgba(7, 7, 7, 0.92);
 }
 .composer textarea {
-  flex: 1 1 auto;
+  flex: 1 1 60%;
+  min-width: 0;
   resize: none;
   max-height: 120px;
   overflow-y: auto;
@@ -505,6 +507,8 @@ select {
   box-shadow: 0 0 0 2px rgba(217, 180, 91, 0.12);
 }
 .composer { gap: 6px; }
+.tool-btn { padding: 8px 10px; font-size: 12px; }
+.composer textarea { min-height: 44px; }
 .bubble a { color: #f5e3a8; text-decoration: underline; word-break: break-all; }
 .msg-assistant .bubble a { color: var(--gold-2); }
 .gen-img {
