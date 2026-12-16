@@ -466,7 +466,9 @@
       }
 
       full = await res.text();
-      bubble.textContent = full;
+      bubble.textContent = "";
+      linkifyInto(bubble, full);
+      addSpeakButton(bubble, full);
       scrollBottom();
       if (!full.trim()) {
         bubble.classList.add("is-error");
