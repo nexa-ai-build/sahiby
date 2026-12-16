@@ -1,4 +1,4 @@
-/* صاحبي — منطق الواجهة (المرحلة الأولى) */
+/* صاحبي — منطق الواجهة */
 (function () {
   "use strict";
 
@@ -11,14 +11,19 @@
 
   var state = {
     user: null,
-    booted: false,
     conversations: [],
     conversationId: null,
+    conversationAgent: null,
     messages: [],
     memories: [],
+    files: [],
+    agents: [],
     settings: null,
+    models: [],
+    attach: null,
     sending: false,
-    authMode: "login"
+    authMode: "login",
+    displayName: ""
   };
 
   /* ---------------- helpers ---------------- */
@@ -28,7 +33,7 @@
     t.textContent = msg;
     t.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.hidden = true; }, 3600);
+    toastTimer = setTimeout(function () { t.hidden = true; }, 3800);
   }
 
   function authHint(msg, ok) {
@@ -42,7 +47,7 @@
     if (m.indexOf("invalid login") >= 0) return "البريد أو كلمة المرور غير صحيحة.";
     if (m.indexOf("email not confirmed") >= 0) return "الحساب محتاج تأكيد البريد. راجع بريدك.";
     if (m.indexOf("already registered") >= 0 || m.indexOf("user already") >= 0) return "البريد مسجّل بالفعل. جرّب الدخول.";
-    if (m.indexOf("password") >= 0) return "كلمة المرور ضعيفة: 6 أحرف على الأقل.";
+    if (m.indexOf("password") >= 0) return "كلمة المرور ضعيفة: ٦ أحرف على الأقل.";
     if (m.indexOf("rate limit") >= 0) return "محاولات كثيرة. استنى شوية وجرّب تاني.";
     if (m.indexOf("failed to fetch") >= 0) return "مش قادر أوصل للسيرفر. اتأكد من الاتصال.";
     return err && err.message ? err.message : "حصل خطأ غير متوقع.";
@@ -53,9 +58,30 @@
     box.scrollTop = box.scrollHeight;
   }
 
+  function friendlyError(j) {
+    var code = j && (j.error || j.code);
+    if (code === "no_key") return "مفيش مفتاح Gemini محفوظ. أضفه من الإعدادات.";
+    if (code === "unauthorized") return "الجلسة انتهت. سجّل الدخول تاني.";
+    if (code === "bad_key") return "المفتاح مرفوض. اتأكد منه في الإعدادات.";
+    if (code === "quota") return "الحصة اليومية خلصت. جرّب تاني بعد شوية.";
+    if (code === "model_error") return "الموديل مش متاح دلوقتي. جرّب تاني.";
+    if (j && j.detail && window.console) console.warn("chat error:", j.detail);
+    return "مش قادر أرد دلوقتي. جرّب تاني بعد لحظة.";
+  }
+
+  function loadScript(src) {
+    return new Promise(function (resolve, reject) {
+      var s = document.createElement("script");
+      s.src = src;
+      s.onload = resolve;
+      s.onerror = function () { reject(new Error("failed to load " + src)); };
+      document.head.appendChild(s);
+    });
+  }
+
   /* ---------------- screens ---------------- */
   function showScreen(name) {
-    ["auth", "chat", "memory", "settings"].forEach(function (key) {
+    ["auth", "chat", "memory", "files", "settings"].forEach(function (key) {
       $("screen-" + key).hidden = key !== name;
     });
     $("bottom-nav").hidden = !state.user;
@@ -86,16 +112,14 @@
     var email = $("auth-email").value.trim();
     var password = $("auth-password").value;
     if (!email || email.indexOf("@") < 0) return authHint("اكتب بريد إلكتروني صحيح.");
-    if (!password || password.length < 6) return authHint("كلمة المرور 6 أحرف على الأقل.");
+    if (!password || password.length < 6) return authHint("كلمة المرور ٦ أحرف على الأقل.");
     setAuthBusy(true);
     authHint("");
     try {
       if (state.authMode === "signup") {
         var res = await sb.auth.signUp({ email: email, password: password });
         if (res.error) throw res.error;
-        if (!res.data.session) {
-          authHint("تم إنشاء الحساب. راجع بريدك لتأكيد الحساب ثم سجّل الدخول.", true);
-        }
+        if (!res.data.session) authHint("تم إنشاء الحساب. راجع بريدك لتأكيد الحساب ثم سجّل الدخول.", true);
       } else {
         var login = await sb.auth.signInWithPassword({ email: email, password: password });
         if (login.error) throw login.error;
@@ -107,19 +131,15 @@
     }
   }
 
-  async function logout() {
-    await sb.auth.signOut();
-  }
-
   /* ---------------- data ---------------- */
   async function loadSettings() {
-    var res = await sb.from("user_settings").select("user_id,gemini_key,model").eq("user_id", state.user.id).maybeSingle();
+    var res = await sb.from("user_settings").select("user_id,gemini_key,groq_key,model").eq("user_id", state.user.id).maybeSingle();
     state.settings = res.data || null;
     renderSettings();
   }
 
   async function loadConversations() {
-    var res = await sb.from("conversations").select("id,title,updated_at").order("updated_at", { ascending: false }).limit(50);
+    var res = await sb.from("conversations").select("id,title,agent_id,updated_at").order("updated_at", { ascending: false }).limit(50);
     state.conversations = res.data || [];
     renderConversations();
   }
@@ -134,6 +154,18 @@
     var res = await sb.from("memories").select("id,fact,created_at").order("created_at", { ascending: false }).limit(100);
     state.memories = res.data || [];
     renderMemories();
+  }
+
+  async function loadFiles() {
+    var res = await sb.from("files").select("id,name,mime,size,created_at").order("created_at", { ascending: false }).limit(60);
+    state.files = res.data || [];
+    renderFiles();
+  }
+
+  async function loadAgents() {
+    var res = await sb.from("agents").select("id,slug,name,description").order("created_at", { ascending: true });
+    state.agents = res.data || [];
+    renderAgents();
   }
 
   /* ---------------- render: chat ---------------- */
@@ -151,7 +183,7 @@
       return;
     }
     state.messages.forEach(function (m) {
-      box.appendChild(bubbleFor(m.role, m.content, false).row);
+      box.appendChild(bubbleFor(m.role, m.content, {}).row);
     });
     scrollBottom();
   }
@@ -163,7 +195,7 @@
     var bubble = document.createElement("div");
     bubble.className = "bubble" + (opts.error ? " is-error" : "");
     if (opts.typing) {
-      bubble.innerHTML = '<span class="typing"><i></i><i></i><i></i></span>';
+      bubble.innerHTML = '<span class="typing"><i></i><i></i><i></i></span><span class="typing-label">بيفكر…</span>';
     } else {
       bubble.textContent = text;
     }
@@ -210,26 +242,91 @@
     });
   }
 
+  function agentName(agentId) {
+    var a = state.agents.find(function (x) { return x.id === agentId; });
+    return a ? a.name : "";
+  }
+
+  function renderAgents() {
+    var list = $("agent-list");
+    list.innerHTML = "";
+    var direct = document.createElement("button");
+    direct.type = "button";
+    direct.className = "conv-item";
+    var dTitle = document.createElement("span");
+    dTitle.textContent = "صاحبي مباشرة";
+    var dSmall = document.createElement("small");
+    dSmall.textContent = "محادثة عادية بدون وكيل";
+    direct.appendChild(dTitle);
+    direct.appendChild(dSmall);
+    direct.addEventListener("click", function () {
+      $("sheet-agents").hidden = true;
+      startAgentChat(null);
+    });
+    list.appendChild(direct);
+
+    state.agents.forEach(function (a) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "conv-item";
+      var t = document.createElement("span");
+      t.textContent = a.name;
+      var s = document.createElement("small");
+      s.textContent = a.description || "";
+      btn.appendChild(t);
+      btn.appendChild(s);
+      btn.addEventListener("click", function () {
+        $("sheet-agents").hidden = true;
+        startAgentChat(a);
+      });
+      list.appendChild(btn);
+    });
+  }
+
   async function openConversation(id) {
     state.conversationId = id;
+    var conv = state.conversations.find(function (c) { return c.id === id; });
+    state.conversationAgent = conv && conv.agent_id ? conv.agent_id : null;
+    $("chat-title").textContent = state.conversationAgent ? (agentName(state.conversationAgent) || "وكيل") : "صاحبي";
     await loadMessages(id);
     renderConversations();
     $("chat-sub").textContent = "محادثة محفوظة";
   }
 
-  async function newConversation() {
-    var res = await sb.from("conversations").insert({ user_id: state.user.id, title: "محادثة جديدة" }).select("id,title,updated_at").single();
+  async function createConversation(agent) {
+    var payload = { user_id: state.user.id, title: agent ? "محادثة مع " + agent.name : "محادثة جديدة" };
+    if (agent) payload.agent_id = agent.id;
+    var res = await sb.from("conversations").insert(payload).select("id,title,agent_id,updated_at").single();
     if (res.error) { toast("تعذر إنشاء محادثة: " + res.error.message); return null; }
     state.conversations.unshift(res.data);
     state.conversationId = res.data.id;
+    state.conversationAgent = agent ? agent.id : null;
     state.messages = [];
     renderMessages();
     renderConversations();
-    $("chat-sub").textContent = "جاهز";
+    $("chat-title").textContent = agent ? agent.name : "صاحبي";
+    $("chat-sub").textContent = agent ? "وكيل: " + agent.name : "جاهز";
     return res.data.id;
   }
 
-  /* ---------------- send + stream ---------------- */
+  async function startAgentChat(agent) {
+    showScreen("chat");
+    await createConversation(agent);
+    $("input").focus();
+  }
+
+  /* ---------------- send ---------------- */
+  function setAttach(file, text) {
+    state.attach = { name: file, text: text || "" };
+    $("attach-chip").textContent = file;
+    $("attach-bar").hidden = false;
+  }
+
+  function clearAttach() {
+    state.attach = null;
+    $("attach-bar").hidden = true;
+  }
+
   async function sendMessage(e) {
     if (e) e.preventDefault();
     var input = $("input");
@@ -243,25 +340,31 @@
     }
 
     if (!state.conversationId) {
-      var made = await newConversation();
+      var made = await createConversation(null);
       if (!made) return;
+    }
+
+    var outgoing = text;
+    if (state.attach) {
+      var excerpt = (state.attach.text || "").slice(0, 8000);
+      outgoing = text + "\n\n[محتوى الملف: " + state.attach.name + "]\n" + excerpt;
     }
 
     input.value = "";
     autoGrow();
+    clearAttach();
     state.sending = true;
     $("btn-send").disabled = true;
     $("chat-sub").textContent = "بيكتب…";
 
-    var userMsg = { role: "user", content: text, created_at: new Date().toISOString() };
-    state.messages.push(userMsg);
+    state.messages.push({ role: "user", content: text, created_at: new Date().toISOString() });
     appendBubble("user", text);
 
     var ins = await sb.from("messages").insert({
       conversation_id: state.conversationId,
       user_id: state.user.id,
       role: "user",
-      content: text
+      content: outgoing
     });
     if (ins.error) toast("الرسالة لم تُحفظ: " + ins.error.message);
 
@@ -286,56 +389,37 @@
           "apikey": CFG.SUPABASE_ANON_KEY,
           "Authorization": "Bearer " + token
         },
-        body: JSON.stringify({ mode: "chat", conversation_id: state.conversationId, message: text })
+        body: JSON.stringify({ mode: "chat", conversation_id: state.conversationId, message: outgoing })
       });
 
       if (!res.ok) {
-        var msg = "تعذر الوصول للموديل.";
-        try {
-          var errJson = await res.json();
-          msg = friendlyError(errJson);
-        } catch (_) { /* keep default */ }
+        var msg = "مش قادر أرد دلوقتي. جرّب تاني بعد لحظة.";
+        try { msg = friendlyError(await res.json()); } catch (_) { /* default */ }
         bubble.classList.add("is-error");
         bubble.textContent = msg;
         state.messages.push({ role: "assistant", content: msg, created_at: new Date().toISOString() });
-        toast("الرد فشل. " + msg);
         return;
       }
 
       full = await res.text();
-      if (first) { bubble.innerHTML = ""; first = false; }
       bubble.textContent = full;
       scrollBottom();
-
       if (!full.trim()) {
         bubble.classList.add("is-error");
-        bubble.textContent = "الموديل رجّع رد فاضي.";
+        bubble.textContent = "الرد رجع فاضي. جرّب تاني.";
         return;
       }
       state.messages.push({ role: "assistant", content: full, created_at: new Date().toISOString() });
       extractMemory();
     } catch (err) {
       bubble.classList.add("is-error");
-      bubble.textContent = "انقطع الاتصال: " + (err && err.message ? err.message : "خطأ");
+      bubble.textContent = "انقطع الاتصال. اتأكد من النت وجرّب تاني.";
     } finally {
       state.sending = false;
       $("btn-send").disabled = false;
       $("chat-sub").textContent = "جاهز";
       loadConversations();
     }
-  }
-
-  function friendlyError(j) {
-    var code = j && (j.error || j.code);
-    if (code === "no_key") return "مفيش مفتاح Gemini محفوظ. أضفه من الإعدادات.";
-    if (code === "unauthorized") return "الجلسة انتهت. سجّل الدخول تاني.";
-    if (code === "bad_key") return "المفتاح مرفوض من جوجل. اتأكد منه في الإعدادات.";
-    if (code === "quota") return "المفتاح وصل حده اليومي. جرّب تاني بعدين أو استخدم مفتاح تاني.";
-    if (j && j.detail) {
-      if (window.console) console.warn("chat error detail:", j.detail);
-      return "الموديل مش متاح دلوقتي. جرّب تاني بعد لحظة.";
-    }
-    return "تعذر الوصول للموديل.";
   }
 
   async function extractMemory() {
@@ -357,10 +441,10 @@
         toast("حفظت في الذاكرة: " + data.saved.length + " معلومة جديدة");
         await loadMemories();
       }
-    } catch (_) { /* silent: memory extraction is best effort */ }
+    } catch (_) { /* best effort */ }
   }
 
-  /* ---------------- render: memory ---------------- */
+  /* ---------------- memory ---------------- */
   function renderMemories() {
     var list = $("mem-list");
     list.innerHTML = "";
@@ -406,15 +490,151 @@
     toast("اتحفظت في الذاكرة");
   }
 
-  /* ---------------- render: settings ---------------- */
+  /* ---------------- files ---------------- */
+  function renderFiles() {
+    var list = $("file-list");
+    list.innerHTML = "";
+    if (!state.files.length) {
+      var p = document.createElement("p");
+      p.className = "mem-empty";
+      p.textContent = "مفيش ملفات مرفوعة. ارفع ملف من فوق عشان تقرأ نصه في المحادثة.";
+      list.appendChild(p);
+      return;
+    }
+    state.files.forEach(function (f) {
+      var item = document.createElement("div");
+      item.className = "mem-item";
+      var span = document.createElement("span");
+      var size = f.size ? " · " + Math.round(f.size / 1024) + " ك.ب" : "";
+      span.textContent = f.name + size;
+      var actions = document.createElement("span");
+      actions.className = "file-actions";
+      var use = document.createElement("button");
+      use.type = "button";
+      use.className = "mem-del";
+      use.textContent = "استخدم";
+      use.setAttribute("aria-label", "استخدم في المحادثة");
+      use.addEventListener("click", function () { useFile(f); });
+      var del = document.createElement("button");
+      del.type = "button";
+      del.className = "mem-del";
+      del.textContent = "✕";
+      del.setAttribute("aria-label", "حذف");
+      del.addEventListener("click", function () { deleteFile(f); });
+      actions.appendChild(use);
+      actions.appendChild(del);
+      item.appendChild(span);
+      item.appendChild(actions);
+      list.appendChild(item);
+    });
+  }
+
+  async function extractText(file) {
+    var name = file.name.toLowerCase();
+    if (name.endsWith(".pdf")) {
+      await loadScript("https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js");
+      if (!window.pdfjsLib) throw new Error("pdf.js");
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+      var buf = await file.arrayBuffer();
+      var pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+      var out = [];
+      var pages = Math.min(pdf.numPages, 20);
+      for (var i = 1; i <= pages; i++) {
+        var page = await pdf.getPage(i);
+        var content = await page.getTextContent();
+        out.push(content.items.map(function (it) { return it.str; }).join(" "));
+      }
+      return out.join("\n\n").slice(0, 30000);
+    }
+    var text = await file.text();
+    return text.slice(0, 30000);
+  }
+
+  async function uploadFile(file) {
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) { toast("الحد ١٠ ميجا للملف."); return; }
+    $("file-hint").textContent = "بقرأ الملف…";
+    var extracted = "";
+    try {
+      extracted = await extractText(file);
+    } catch (e) {
+      extracted = "";
+      toast("مقدرتش أقرأ نص الملف، هيتحفظ من غير نص.");
+    }
+    $("file-hint").textContent = "برفع…";
+    var path = state.user.id + "/" + Date.now() + "-" + file.name.replace(/[^\w.\-\u0600-\u06FF]/g, "_");
+    var up = await sb.storage.from("sahabi-files").upload(path, file, { upsert: false });
+    if (up.error) {
+      $("file-hint").textContent = "الرفع فشل: " + up.error.message;
+      return;
+    }
+    var row = await sb.from("files").insert({
+      user_id: state.user.id,
+      name: file.name,
+      mime: file.type || "",
+      size: file.size,
+      storage_path: path,
+      extracted_text: extracted
+    }).select("id,name,mime,size,created_at").single();
+    if (row.error) { toast("تعذر حفظ بيانات الملف: " + row.error.message); return; }
+    state.files.unshift(row.data);
+    renderFiles();
+    $("file-hint").textContent = "تم الرفع ✓ — تقدر تستخدمه في المحادثة.";
+    toast("الملف اترفع");
+  }
+
+  async function useFile(f) {
+    var res = await sb.from("files").select("extracted_text").eq("id", f.id).maybeSingle();
+    var text = res.data && res.data.extracted_text ? res.data.extracted_text : "";
+    if (!text) { toast("الملف ده مفيهوش نص مقروء."); return; }
+    setAttach(f.name, text);
+    showScreen("chat");
+    toast("الملف جاهز — اكتب سؤالك وابعته");
+  }
+
+  async function deleteFile(f) {
+    var del = await sb.from("files").delete().eq("id", f.id);
+    if (del.error) { toast("تعذر الحذف: " + del.error.message); return; }
+    await sb.storage.from("sahabi-files").remove([f.storage_path]);
+    state.files = state.files.filter(function (x) { return x.id !== f.id; });
+    renderFiles();
+    toast("الملف اتحذف");
+  }
+
+  /* ---------------- settings ---------------- */
   function renderSettings() {
     if (!state.user) return;
     $("settings-email").textContent = state.user.email || "—";
-    var hasKey = !!(state.settings && state.settings.gemini_key);
-    $("settings-key-state").textContent = hasKey ? "محفوظ ✓" : "غير مضاف";
-    $("settings-model").textContent = (state.settings && state.settings.model) || "تلقائي";
-    $("settings-key").placeholder = hasKey ? "•••••••• (محفوظ — اكتب مفتاح جديد للتغيير)" : "AIza…";
+    var s = state.settings || {};
+    $("settings-key-state").textContent = s.gemini_key ? "محفوظ ✓" : "غير مضاف";
+    $("settings-groq-state").textContent = s.groq_key ? "محفوظ ✓" : "غير مضاف";
+    $("settings-key").placeholder = s.gemini_key ? "•••••••• (محفوظ — اكتب مفتاح جديد للتغيير)" : "AIza…";
+    $("settings-groq").placeholder = s.groq_key ? "•••••••• (محفوظ)" : "gsk_…";
     $("settings-name").value = state.displayName || "";
+    renderModelSelect();
+  }
+
+  function renderModelSelect() {
+    var sel = $("settings-model-select");
+    var current = (state.settings && state.settings.model) || "";
+    sel.innerHTML = "";
+    var auto = document.createElement("option");
+    auto.value = "";
+    auto.textContent = "تلقائي";
+    sel.appendChild(auto);
+    state.models.forEach(function (m) {
+      var o = document.createElement("option");
+      o.value = m;
+      o.textContent = m;
+      sel.appendChild(o);
+    });
+    if (current && !state.models.includes(current)) {
+      var o2 = document.createElement("option");
+      o2.value = current;
+      o2.textContent = current;
+      sel.appendChild(o2);
+    }
+    sel.value = current;
   }
 
   async function saveKey() {
@@ -424,24 +644,41 @@
     if (res.error) { toast("تعذر حفظ المفتاح: " + res.error.message); return; }
     $("settings-key").value = "";
     await loadSettings();
-    toast("اتحفظ المفتاح. بنفحص الموديلات…");
-    await checkModels();
+    toast("اتحفظ مفتاح Gemini");
+    checkModels();
+  }
+
+  async function saveGroq() {
+    var key = $("settings-groq").value.trim();
+    if (!key) { toast("الصق مفتاح Groq الأول."); return; }
+    var res = await sb.from("user_settings").upsert({ user_id: state.user.id, groq_key: key, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+    if (res.error) { toast("تعذر حفظ المفتاح: " + res.error.message); return; }
+    $("settings-groq").value = "";
+    await loadSettings();
+    toast("اتحفظ مفتاح Groq كبديل تلقائي");
   }
 
   async function saveName() {
     var name = $("settings-name").value.trim();
-    state.displayName = name;
     var res = await sb.from("profiles").upsert({ id: state.user.id, display_name: name }, { onConflict: "id" });
     if (res.error) { toast("تعذر حفظ الاسم: " + res.error.message); return; }
+    state.displayName = name;
     toast("اتحفظ الاسم");
     renderMessages();
+  }
+
+  async function saveModel() {
+    var val = $("settings-model-select").value;
+    var res = await sb.from("user_settings").upsert({ user_id: state.user.id, model: val || null, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+    if (res.error) { toast("تعذر حفظ الموديل: " + res.error.message); return; }
+    await loadSettings();
+    toast(val ? "الموديل: " + val : "الموديل: تلقائي");
   }
 
   async function checkModels() {
     try {
       var sessionRes = await sb.auth.getSession();
       var token = sessionRes.data.session ? sessionRes.data.session.access_token : "";
-      $("settings-model").textContent = "بيفحص…";
       var res = await fetch(CFG.SUPABASE_URL + "/functions/v1/" + (CFG.FUNCTION_NAME || "chat"), {
         method: "POST",
         headers: {
@@ -452,18 +689,17 @@
         body: JSON.stringify({ mode: "models" })
       });
       var data = await res.json();
-      if (!res.ok) {
-        $("settings-model").textContent = "فشل الفحص";
-        toast(friendlyError(data));
-        return;
-      }
+      if (!res.ok) { toast(friendlyError(data)); return; }
+      state.models = data.available || [];
       await loadSettings();
-      $("settings-model").textContent = (state.settings && state.settings.model) || "تلقائي";
-      toast("الموديل المتاح: " + ((state.settings && state.settings.model) || "غير معروف"));
+      toast("الموديلات المتاحة: " + state.models.length);
     } catch (err) {
-      $("settings-model").textContent = "فشل الفحص";
-      toast("فحص الموديلات فشل: " + (err && err.message ? err.message : "خطأ"));
+      toast("فحص الموديلات فشل. اتأكد من النت.");
     }
+  }
+
+  async function logout() {
+    await sb.auth.signOut();
   }
 
   /* ---------------- boot ---------------- */
@@ -472,7 +708,7 @@
     $("bottom-nav").hidden = false;
     var prof = await sb.from("profiles").select("display_name").eq("id", state.user.id).maybeSingle();
     state.displayName = prof.data && prof.data.display_name ? prof.data.display_name : "";
-    await Promise.all([loadSettings(), loadConversations(), loadMemories()]);
+    await Promise.all([loadSettings(), loadConversations(), loadMemories(), loadFiles(), loadAgents()]);
     if (state.conversations.length) {
       await openConversation(state.conversations[0].id);
     } else {
@@ -489,9 +725,14 @@
     state.conversations = [];
     state.messages = [];
     state.memories = [];
+    state.files = [];
+    state.agents = [];
     state.conversationId = null;
+    state.attach = null;
     $("bottom-nav").hidden = true;
     $("sheet-conversations").hidden = true;
+    $("sheet-agents").hidden = true;
+    $("attach-bar").hidden = true;
     showScreen("auth");
     setAuthMode("login");
   }
@@ -531,20 +772,40 @@
     $("composer").addEventListener("submit", sendMessage);
     $("form-memory").addEventListener("submit", addMemory);
     $("btn-save-key").addEventListener("click", saveKey);
+    $("btn-save-groq").addEventListener("click", saveGroq);
     $("btn-check-models").addEventListener("click", checkModels);
+    $("btn-save-model").addEventListener("click", saveModel);
     $("btn-save-name").addEventListener("click", saveName);
     $("btn-logout").addEventListener("click", logout);
-    $("btn-new-chat").addEventListener("click", function () { newConversation(); showScreen("chat"); });
+    $("btn-new-chat").addEventListener("click", function () { createConversation(null); showScreen("chat"); });
     $("btn-conversations").addEventListener("click", function () {
       renderConversations();
       $("sheet-conversations").hidden = false;
     });
+    $("btn-agents").addEventListener("click", function () {
+      renderAgents();
+      $("sheet-agents").hidden = false;
+    });
     Array.prototype.forEach.call(document.querySelectorAll("[data-close-sheet]"), function (el) {
       el.addEventListener("click", function () { $("sheet-conversations").hidden = true; });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-close-agents]"), function (el) {
+      el.addEventListener("click", function () { $("sheet-agents").hidden = true; });
     });
     Array.prototype.forEach.call(document.querySelectorAll(".nav-btn"), function (b) {
       b.addEventListener("click", function () { showScreen(b.dataset.screen); });
     });
+    $("btn-pick-file").addEventListener("click", function () { $("file-input").click(); });
+    $("file-input").addEventListener("change", function (e) {
+      var f = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (f) uploadFile(f);
+    });
+    $("btn-attach").addEventListener("click", function () {
+      showScreen("files");
+      toast("اختار ملف واضغط «استخدم»");
+    });
+    $("attach-clear").addEventListener("click", clearAttach);
     $("input").addEventListener("input", autoGrow);
     $("input").addEventListener("keydown", function (e) {
       if (e.key === "Enter" && !e.shiftKey) {

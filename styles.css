@@ -435,3 +435,44 @@ input:focus, textarea:focus { border-color: var(--gold-dim); box-shadow: 0 0 0 3
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
 }
 .toast[hidden] { display: none; }
+
+/* ---------- إضافات المرحلة ١ ---------- */
+.typing-label { font-size: 12px; color: var(--muted); margin-inline-start: 6px; }
+.attach-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px 0;
+}
+.attach-bar[hidden] { display: none; }
+.attach-chip {
+  flex: 1 1 auto;
+  font-size: 12.5px;
+  color: var(--gold-2);
+  background: rgba(217, 180, 91, 0.08);
+  border: 1px solid var(--gold-dim);
+  border-radius: 10px;
+  padding: 7px 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.attach-clear {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  font-size: 15px;
+  cursor: pointer;
+}
+select {
+  width: 100%;
+  font-family: inherit;
+  font-size: 15px;
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 12px 14px;
+}
+.file-actions { display: flex; gap: 10px; align-items: center; flex: 0 0 auto; }
+.sheet-note { margin: 0 16px 8px; font-size: 12.5px; color: var(--muted); line-height: 1.7; }

@@ -42,7 +42,7 @@
         </form>
       </div>
 
-      <p class="auth-foot">بياناتك محفوظة في حسابك، ومفتاح الذكاء الاصطناعي بتاعك مش بيتحفظ في الصفحة.</p>
+      <p class="auth-foot">بياناتك محفوظة في حسابك، ومفاتيح الذكاء الاصطناعي بتاعتك مش بتتحفظ في الصفحة.</p>
     </div>
   </section>
 
@@ -51,15 +51,21 @@
     <header class="topbar">
       <button class="icon-btn" id="btn-conversations" type="button" aria-label="المحادثات السابقة">☰</button>
       <div class="topbar-title">
-        <span class="topbar-name">صاحبي</span>
+        <span class="topbar-name" id="chat-title">صاحبي</span>
         <span class="topbar-sub" id="chat-sub">جاهز</span>
       </div>
-      <button class="icon-btn" id="btn-new-chat" type="button" aria-label="محادثة جديدة">＋</button>
+      <button class="icon-btn" id="btn-agents" type="button" aria-label="الوكلاء">◎</button>
     </header>
 
     <div class="messages" id="messages"></div>
 
+    <div class="attach-bar" id="attach-bar" hidden>
+      <span class="attach-chip" id="attach-chip"></span>
+      <button class="attach-clear" id="attach-clear" type="button" aria-label="إزالة المرفق">✕</button>
+    </div>
+
     <form class="composer" id="composer">
+      <button class="icon-btn" id="btn-attach" type="button" aria-label="إرفاق ملف">📎</button>
       <textarea id="input" rows="1" placeholder="اكتب رسالتك…" enterkeyhint="send" autocomplete="off"></textarea>
       <button class="send-btn" id="btn-send" type="submit" aria-label="إرسال">↑</button>
     </form>
@@ -78,11 +84,25 @@
     <div class="mem-list" id="mem-list"></div>
   </section>
 
-  <!-- ============ 4. الإعدادات ============ -->
+  <!-- ============ 4. الملفات ============ -->
+  <section class="screen screen-page" id="screen-files" hidden>
+    <header class="page-head">
+      <h2>الملفات</h2>
+      <p class="page-sub">ارفع ملف، واقرأ نصه جوّه المحادثة. الحد ١٠ ميجا للملف.</p>
+    </header>
+    <div class="card">
+      <input type="file" id="file-input" accept=".txt,.md,.csv,.json,.pdf,.html,.js,.css" hidden>
+      <button class="btn btn-gold" id="btn-pick-file" type="button">اختر ملف للرفع</button>
+      <p class="card-note" id="file-hint">النص المستخرج من الملف بيتحفظ في حسابك، والملف نفسه في مخزن خاص بك.</p>
+    </div>
+    <div class="mem-list" id="file-list"></div>
+  </section>
+
+  <!-- ============ 5. الإعدادات ============ -->
   <section class="screen screen-page" id="screen-settings" hidden>
     <header class="page-head">
       <h2>الإعدادات</h2>
-      <p class="page-sub">حسابك ومفتاح الموديل.</p>
+      <p class="page-sub">حسابك، مفاتيح الموديلات، واختيار الموديل.</p>
     </header>
 
     <div class="card">
@@ -94,6 +114,7 @@
         <span class="field-label">الاسم اللي يناديك بيه صاحبي</span>
         <input id="settings-name" type="text" maxlength="40" placeholder="مثال: محمد">
       </label>
+      <button class="btn btn-ghost" id="btn-save-name" type="button">حفظ الاسم</button>
     </div>
 
     <div class="card">
@@ -107,25 +128,46 @@
         <span class="row-label">حالة المفتاح</span>
         <span class="row-value" id="settings-key-state">غير مضاف</span>
       </div>
-      <div class="btn-row">
-        <button class="btn btn-gold" id="btn-save-key" type="button">حفظ المفتاح</button>
-        <button class="btn btn-ghost" id="btn-check-models" type="button">فحص الموديلات</button>
-      </div>
+      <button class="btn btn-gold" id="btn-save-key" type="button">حفظ مفتاح Gemini</button>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">مفتاح Groq (اختياري)</h3>
+      <p class="card-note">بديل تلقائي لو جوجل وقع أو الحصة خلصت. بيتخزن على السيرفر برضه.</p>
+      <label class="field">
+        <span class="field-label">المفتاح</span>
+        <input id="settings-groq" type="password" dir="ltr" autocomplete="off" placeholder="gsk_…">
+      </label>
       <div class="row">
-        <span class="row-label">الموديل المستخدم</span>
-        <span class="row-value" id="settings-model" dir="ltr">—</span>
+        <span class="row-label">حالة المفتاح</span>
+        <span class="row-value" id="settings-groq-state">غير مضاف</span>
+      </div>
+      <button class="btn btn-ghost" id="btn-save-groq" type="button">حفظ مفتاح Groq</button>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">الموديل</h3>
+      <p class="card-note">الموديل المستخدم في المحادثات. «تلقائي» معناها صاحبي يختار الأنسب المتاح على مفتاحك.</p>
+      <label class="field">
+        <span class="field-label">الموديل</span>
+        <select id="settings-model-select">
+          <option value="">تلقائي</option>
+        </select>
+      </label>
+      <div class="btn-row">
+        <button class="btn btn-ghost" id="btn-check-models" type="button">فحص الموديلات</button>
+        <button class="btn btn-ghost" id="btn-save-model" type="button">حفظ الاختيار</button>
       </div>
     </div>
 
     <div class="card">
-      <button class="btn btn-ghost" id="btn-save-name" type="button">حفظ الاسم</button>
       <button class="btn btn-danger" id="btn-logout" type="button">خروج</button>
     </div>
 
     <p class="build-note">المرحلة الأولى — نسخة تجريبية</p>
   </section>
 
-  <!-- المحادثات السابقة (لوحة منزلقة) -->
+  <!-- المحادثات السابقة -->
   <div class="sheet" id="sheet-conversations" hidden>
     <div class="sheet-backdrop" data-close-sheet></div>
     <div class="sheet-panel">
@@ -137,9 +179,23 @@
     </div>
   </div>
 
+  <!-- الوكلاء -->
+  <div class="sheet" id="sheet-agents" hidden>
+    <div class="sheet-backdrop" data-close-agents></div>
+    <div class="sheet-panel">
+      <div class="sheet-head">
+        <h3>الوكلاء</h3>
+        <button class="icon-btn" type="button" data-close-agents aria-label="إغلاق">✕</button>
+      </div>
+      <p class="sheet-note">اختار وكيل يبدأ محادثة ببرومبته، أو كلّم صاحبي مباشرة.</p>
+      <div class="conv-list" id="agent-list"></div>
+    </div>
+  </div>
+
   <nav class="bottom-nav" id="bottom-nav" hidden>
     <button class="nav-btn is-active" type="button" data-screen="chat"><span>محادثة</span></button>
     <button class="nav-btn" type="button" data-screen="memory"><span>ذاكرة</span></button>
+    <button class="nav-btn" type="button" data-screen="files"><span>ملفات</span></button>
     <button class="nav-btn" type="button" data-screen="settings"><span>إعدادات</span></button>
   </nav>
 
