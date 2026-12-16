@@ -14,7 +14,7 @@
 <div class="app">
 
   <!-- ============ 1. الدخول / حساب جديد ============ -->
-  <section class="screen screen-auth" id="screen-auth" hidden>
+  <section class="screen screen-auth" id="screen-auth">
     <div class="auth-wrap">
       <div class="brand">
         <div class="brand-mark">ص</div>
@@ -54,7 +54,10 @@
         <span class="topbar-name" id="chat-title">صاحبي</span>
         <span class="topbar-sub" id="chat-sub">جاهز</span>
       </div>
-      <button class="icon-btn" id="btn-agents" type="button" aria-label="الوكلاء">◎</button>
+      <span class="topbar-actions">
+        <button class="icon-btn" id="btn-new-chat" type="button" aria-label="محادثة جديدة">＋</button>
+        <button class="icon-btn" id="btn-agents" type="button" aria-label="الوكلاء">◎</button>
+      </span>
     </header>
 
     <div class="messages" id="messages"></div>
