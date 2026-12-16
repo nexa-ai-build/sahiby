@@ -511,8 +511,16 @@
     autoGrow();
     var seed = Math.floor(Math.random() * 100000);
     var shown = "صورة: " + prompt;
-    var stored = "[image] " + prompt + "|" + seed;
+
+    state.messages.push({ role: "user", content: shown, created_at: new Date().toISOString() });
+    appendBubble("user", shown);
+    await sb.from("messages").insert({ conversation_id: state.conversationId, user_id: state.user.id, role: "user", content: shown });
+
+    var bubble = appendBubble("assistant", "بجهّز الصورة…", { typing: true });
+
     var url = "";
+    var promptEn = "";
+    var busy = false;
     try {
       var sres = await sb.auth.getSession();
       var stok = sres.data.session ? sres.data.session.access_token : "";
@@ -523,26 +531,43 @@
       });
       if (ires.ok) {
         var ij = await ires.json();
-        if (ij && ij.image_url) url = ij.image_url;
+        if (ij) {
+          if (ij.image_base64) url = "data:" + (ij.mime || "image/png") + ";base64," + ij.image_base64;
+          else if (ij.image_url) url = ij.image_url;
+          if (ij.prompt_en) promptEn = ij.prompt_en;
+          if (ij.busy) busy = true;
+        }
       }
     } catch (e) { /* نكمل بالرابط المباشر */ }
-    if (!url) url = imageUrlFor(prompt, seed);
 
-    state.messages.push({ role: "user", content: shown, created_at: new Date().toISOString() });
-    appendBubble("user", shown);
-    await sb.from("messages").insert({ conversation_id: state.conversationId, user_id: state.user.id, role: "user", content: shown });
-
-    var bubble = appendBubble("assistant", prompt, { imageUrl: url });
-    var img = bubble.querySelector("img");
-    if (img) {
-      img.addEventListener("error", function () {
-        bubble.textContent = "مولّد الصور مشغول أو الحد اليومي خلص. استنى دقيقة وجرّب تاني.";
-        bubble.classList.add("is-error");
-      });
+    if (busy || !url) {
+      bubble.classList.remove("is-typing");
+      bubble.classList.add("is-error");
+      bubble.textContent = busy
+        ? "مولّد الصور مشغول دلوقتي (صورة كل ٤٥ ثانية مجانًا). استنى ثانية وجرّب تاني."
+        : "مش قادر أولّد الصورة دلوقتي. جرّب تاني بعد لحظة.";
+      state.messages.push({ role: "assistant", content: bubble.textContent, created_at: new Date().toISOString() });
+      await sb.from("messages").insert({ conversation_id: state.conversationId, user_id: state.user.id, role: "assistant", content: bubble.textContent });
+      return;
     }
-    await sb.from("messages").insert({ conversation_id: state.conversationId, user_id: state.user.id, role: "assistant", content: stored });
+
+    var finalPrompt = promptEn || prompt;
+    bubble.classList.remove("is-typing");
+    bubble.textContent = finalPrompt;
+    var img = document.createElement("img");
+    img.alt = "صورة مولّدة";
+    img.loading = "lazy";
+    img.src = url;
+    img.addEventListener("error", function () {
+      bubble.textContent = "مولّد الصور مشغول أو الحد اليومي خلص. استنى دقيقة وجرّب تاني.";
+      bubble.classList.add("is-error");
+    });
+    bubble.appendChild(img);
+
+    await sb.from("messages").insert({ conversation_id: state.conversationId, user_id: state.user.id, role: "assistant", content: "[image] " + finalPrompt + "|" + seed });
     loadConversations();
   }
+
 
   function startMic() {
     var Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
