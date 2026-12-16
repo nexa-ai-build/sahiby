@@ -975,10 +975,10 @@
   async function enterApp() {
     if (!state.user) return;
     $("bottom-nav").hidden = false;
+    showScreen("chat");
     var prof = await sb.from("profiles").select("display_name").eq("id", state.user.id).maybeSingle();
     state.displayName = prof.data && prof.data.display_name ? prof.data.display_name : "";
-    await Promise.all([loadSettings(), loadConversations(), loadMemories(), loadFiles(), loadAgents()]);
-    loadProviders();
+    await Promise.all([loadSettings(), loadConversations()]);
     if (state.conversations.length) {
       await openConversation(state.conversations[0].id);
     } else {
@@ -986,7 +986,19 @@
       state.messages = [];
       renderMessages();
     }
-    showScreen("chat");
+    // الباقي بعد أول رسم — الشاشات التانية تتحمّل لما تفتح
+    setTimeout(function () {
+      loadMemories();
+      loadFiles();
+      loadAgents();
+      loadProviders();
+    }, 500);
+  }
+
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("sw.js").catch(function () { /* مش حرج */ });
+    });
   }
 
   function leaveApp() {
