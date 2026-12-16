@@ -506,7 +506,8 @@
       var item = document.createElement("div");
       item.className = "mem-item";
       var span = document.createElement("span");
-      var size = f.size ? " · " + Math.round(f.size / 1024) + " ك.ب" : "";
+      var size = "";
+      if (f.size) size = f.size < 1024 ? " · " + f.size + " بايت" : " · " + Math.round(f.size / 1024) + " ك.ب";
       span.textContent = f.name + size;
       var actions = document.createElement("span");
       actions.className = "file-actions";
