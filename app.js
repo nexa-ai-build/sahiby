@@ -1075,10 +1075,10 @@
     }, 500);
   }
 
-  if ("serviceWorker" in navigator) {
-    window.addEventListener("load", function () {
-      navigator.serviceWorker.register("sw.js").catch(function () { /* مش حرج */ });
-    });
+  if ("serviceWorker" in navigator && navigator.serviceWorker.getRegistrations) {
+    navigator.serviceWorker.getRegistrations().then(function (rs) {
+      rs.forEach(function (r) { r.unregister().catch(function () {}); });
+    }).catch(function () {});
   }
 
   function leaveApp() {
