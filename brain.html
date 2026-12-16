@@ -70,6 +70,7 @@ html,body{scrollbar-width:thin;scrollbar-color:#4a3820 #0a0a0a}
    <input id="file" type="file" accept=".pdf,.txt,.md" hidden onchange="readFile(event)">
    <button class="secondary" onclick="voiceInput()">🎙️ صوت</button>
    <label class="hint"><input id="search" type="checkbox"> بحث ويب</label>
+   <label class="hint" title="لو فعلتها، الردود الجديدة ممكن تتبعت لمزود الصوت قبل ما تضغط اسمع."><input id="prewarmSpeech" type="checkbox"> جهّز الصوت تلقائيًا</label>
    <span id="fileStatus" class="hint"></span>
   </div>
  </div>
@@ -94,7 +95,10 @@ async function restoreSession(){
  const {data:{session}} = await sb.auth.getSession();
  if(session) showApp(session.user);
 }
+let voiceUserId="";
 function showApp(user){
+ voiceUserId=user.id;
+ $("prewarmSpeech").checked=localStorage.getItem("sahiby_audio_opt_in:"+user.id)==="yes";
  loadHistory().catch(()=>{});
  $("auth").style.display="none"; $("app").style.display="flex"; $("accountBar").style.display="flex";
  $("userEmail").textContent=user.email || "حسابك";
@@ -126,6 +130,12 @@ async function signIn(){
  showApp(data.user); await loadHistory();
 }
 async function signOut(){await sb.auth.signOut();location.reload();}
+$("prewarmSpeech").addEventListener("change",e=>{
+ if(!voiceUserId)return;
+ if(e.target.checked && !confirm("التحضير التلقائي ممكن يبعت أول ٢٠٠ حرف من الردود الجديدة لمزود الصوت ويستهلك من الحصة المجانية. تشغّله؟")) e.target.checked=false;
+ if(e.target.checked)localStorage.setItem("sahiby_audio_opt_in:"+voiceUserId,"yes");
+ else localStorage.removeItem("sahiby_audio_opt_in:"+voiceUserId);
+});
 sb.auth.onAuthStateChange((_event,session)=>{if(session)showApp(session.user);});
 
 function addBubble(role,text){
@@ -140,7 +150,10 @@ async function loadHistory(){
   .eq("conversation_id",conversationId).order("created_at",{ascending:true}).limit(50);
  if(error){status("تعذر تحميل سجل المحادثة: "+error.message);return;}
  $("chat").innerHTML="";
- (data||[]).forEach(m=>addBubble(m.role==="user"?"user":"assistant",m.content));
+ (data||[]).forEach(m=>{
+  const b=addBubble(m.role==="user"?"user":"assistant",m.content);
+  if(m.role!=="user")attachSpeak(b,m.content);
+ });
 }
 async function saveMessage(role,content){
  const {data:{user}}=await sb.auth.getUser();
@@ -174,9 +187,10 @@ async function sendMessage(){
   if(!response.ok)throw new Error(data.details || data.error || ("خطأ HTTP "+response.status));
   if(typeof data.reply!=="string")throw new Error("لم يصل رد مفهوم من السيرفر.");
   pending.textContent=data.reply;
-  const sp=document.createElement("button");sp.className="secondary";sp.style.marginTop="8px";sp.textContent="🔊 اسمع";
-  sp.onclick=function(){speak(data.reply,sp);};
-  pending.appendChild(sp);
+  attachSpeak(pending,data.reply);
+  if($("prewarmSpeech").checked && !localArabicVoice() && !warmJob) {
+   warmJob=prepareWav(voiceText(data.reply)).catch(()=>{}).finally(()=>{warmJob=null;});
+  }
   await saveMessage("assistant",data.reply);
   fileText="";$("fileStatus").textContent="";
   status("اكتملت الإجابة.");
@@ -209,45 +223,72 @@ async function callChat(payload){
  return {ok:r.ok, data: await r.json().catch(()=>({}))};
 }
 
-let lastAudio=null, activeSpeech=null, voiceButton=null;
-const ttsCache=new Map();
-async function speak(text,btn){
- if (voiceButton===btn && (lastAudio && !lastAudio.paused || activeSpeech)) {
-  if(lastAudio)lastAudio.pause();
-  if(activeSpeech)window.speechSynthesis.cancel();
-  activeSpeech=null;voiceButton=null;btn.textContent="🔊 اسمع";return;
- }
- if (voiceButton) {voiceButton.disabled=false;voiceButton.textContent="🔊 اسمع";}
- if(lastAudio)lastAudio.pause();
- if(activeSpeech)window.speechSynthesis.cancel();
- activeSpeech=null;voiceButton=btn;
- btn.disabled=true;btn.textContent="…بجهّز الصوت";
- const done=()=>{if(voiceButton===btn){voiceButton=null;activeSpeech=null;btn.disabled=false;btn.textContent="🔊 اسمع";}};
- const short=text.slice(0,200);
- const synth=window.speechSynthesis;
- const ar=synth?.getVoices().find(x=>x.lang.toLowerCase().startsWith("ar"));
- let wav=ttsCache.get(short);
- try {
-  if (!wav){
-   const request=callChat({mode:"tts",voice:"Charon",text:short}).then(res=>{
-    if (!res.ok || !res.data?.audio_base64) throw new Error("no_audio");
-    const uri="data:"+(res.data.mime||"audio/wav")+";base64,"+res.data.audio_base64;
-    if(ttsCache.size>=20)ttsCache.delete(ttsCache.keys().next().value);
-    ttsCache.set(short,uri);return uri;
-   });
-   wav=ar ? await Promise.race([request,new Promise(resolve=>setTimeout(()=>resolve(null),4000))]) : await request;
-   if(voiceButton!==btn)return;
-   if(!wav && ar){
-    const u=new SpeechSynthesisUtterance(short);u.voice=ar;u.lang=ar.lang;u.onend=done;
-    u.onerror=()=>{done();status("الصوت العربي مش متاح دلوقتي.");};
-    activeSpeech=u;synth.speak(u);btn.textContent="⏸ وقّف";btn.disabled=false;return;
-   }
+let lastAudio=null,activeSpeech=null,voiceButton=null,warmJob=null;
+const wavCache=new Map(),wavRequests=new Map();
+const voiceText=text=>text.split(/\n\s*المصادر:/u)[0].trim().slice(0,200);
+function localArabicVoice(){
+ return window.speechSynthesis?.getVoices().find(v=>v.localService && v.lang.toLowerCase().startsWith("ar"));
+}
+function attachSpeak(container,text){
+ if(!voiceText(text))return;
+ const b=document.createElement("button");b.className="secondary";b.style.marginTop="8px";b.textContent="🔊 اسمع";
+ b.onclick=()=>speak(voiceText(text),b);container.appendChild(b);
+}
+function prepareWav(text) {
+ const userId=voiceUserId;
+ const cacheId=userId+":"+text;
+ if(!userId || !text)return Promise.reject(new Error("no_voice_context"));
+ if(wavCache.has(cacheId))return Promise.resolve(wavCache.get(cacheId));
+ if (wavRequests.has(cacheId))return wavRequests.get(cacheId);
+ const req=(async()=>{
+  const hash=[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode("charon-v1:"+text)))].map(x=>x.toString(16).padStart(2,"0")).join("");
+  if(userId!==voiceUserId)throw new Error("account_changed");
+  const file=userId+"/tts/"+hash+".wav";
+  const bucket=sb.storage.from("assistant_files");
+  const saved=await bucket.download(file).catch(()=>({data:null}));
+  let blob=saved.data;
+  if(!blob || !blob.size){
+   const r=await callChat({mode:"tts",voice:"Charon",text});
+   if(!r.ok || !r.data?.audio_base64)throw new Error("no_audio");
+   const bytes=Uint8Array.from(atob(r.data.audio_base64),c=>c.charCodeAt(0));
+   if(bytes.length<44 || String.fromCharCode(...bytes.slice(0,4))!=="RIFF")throw new Error("invalid_wav");
+   blob=new Blob([bytes],{type:"audio/wav"});
+   if(userId===voiceUserId)bucket.upload(file,blob,{contentType:"audio/wav",upsert:false}).catch(()=>{});
   }
+  if(userId!==voiceUserId)throw new Error("account_changed");
+  const url=URL.createObjectURL(blob), a=new Audio(url);a.preload="auto";
+  if(wavCache.size>=20){const oldest=wavCache.keys().next().value;URL.revokeObjectURL(wavCache.get(oldest).url);wavCache.delete(oldest);}
+  const result={url,audio:a};wavCache.set(cacheId,result);return result;
+ })().finally(()=>wavRequests.delete(cacheId));
+ wavRequests.set(cacheId,req);return req;
+}
+async function speak(short,btn,skipLocal=false){
+ if(voiceButton===btn&&(lastAudio&&!lastAudio.paused||activeSpeech)){
+  if(lastAudio)lastAudio.pause();
+  const wasSpeaking=!!activeSpeech;activeSpeech=null;voiceButton=null;
+  if(wasSpeaking)window.speechSynthesis.cancel();
+  btn.textContent="🔊 اسمع";return;
+ }
+ if(voiceButton){voiceButton.disabled=false;voiceButton.textContent="🔊 اسمع";}
+ if(lastAudio)lastAudio.pause();
+ const wasSpeaking=!!activeSpeech;activeSpeech=null;voiceButton=null;
+ if(wasSpeaking)window.speechSynthesis.cancel();
+ voiceButton=btn;
+ const done=()=>{if(voiceButton===btn){voiceButton=null;activeSpeech=null;btn.disabled=false;btn.textContent="🔊 اسمع";}};
+ const ar=skipLocal?null:localArabicVoice();
+ if(ar){
+  const u=new SpeechSynthesisUtterance(short);u.voice=ar;u.lang=ar.lang;
+  u.onend=done;u.onerror=()=>{if(activeSpeech===u&&voiceButton===btn){done();speak(short,btn,true);}};
+  activeSpeech=u;btn.textContent="⏸ وقّف";window.speechSynthesis.speak(u);return;
+ }
+ btn.disabled=true;btn.textContent="…بيتجهز الصوت";
+ try{
+  const cached=wavCache.get(voiceUserId+":"+short);
+  const clip=cached||await prepareWav(short);
   if(voiceButton!==btn)return;
-  const a=new Audio(wav);a.dataset.text=text;lastAudio=a;
-  a.onended=done;
-  await a.play();
-  if(voiceButton===btn){btn.textContent="⏸ وقّف";btn.disabled=false;}
+  const a=clip.audio;lastAudio=a;a.currentTime=0;a.dataset.text=short;a.onended=done;
+  try{await a.play();}catch(e){if(e.name!=="NotAllowedError")throw e;done();btn.textContent="▶ شغّل الصوت";return;}
+  if(voiceButton===btn){btn.disabled=false;btn.textContent="⏸ وقّف";}
  }catch(e){if(voiceButton===btn){done();status("الصوت مشتغلش. جرّب تاني.");}}
 }
 
