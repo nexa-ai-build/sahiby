@@ -69,6 +69,9 @@
 
     <form class="composer" id="composer">
       <button class="icon-btn" id="btn-attach" type="button" aria-label="إرفاق ملف">📎</button>
+      <button class="icon-btn tool-btn" id="btn-search" type="button" aria-label="بحث في الإنترنت">🔍</button>
+      <button class="icon-btn tool-btn" id="btn-image" type="button" aria-label="توليد صورة">🖼</button>
+      <button class="icon-btn tool-btn" id="btn-mic" type="button" aria-label="كلام بصوتك">🎤</button>
       <textarea id="input" rows="1" placeholder="اكتب رسالتك…" enterkeyhint="send" autocomplete="off"></textarea>
       <button class="send-btn" id="btn-send" type="submit" aria-label="إرسال">↑</button>
     </form>
@@ -146,6 +149,34 @@
         <span class="row-value" id="settings-groq-state">غير مضاف</span>
       </div>
       <button class="btn btn-ghost" id="btn-save-groq" type="button">حفظ مفتاح Groq</button>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">مفتاح OpenRouter (اختياري)</h3>
+      <p class="card-note">بديل تالت بموديلات مجانية. بيتخزن على السيرفر برضه.</p>
+      <label class="field">
+        <span class="field-label">المفتاح</span>
+        <input id="settings-openrouter" type="password" dir="ltr" autocomplete="off" placeholder="sk-or-…">
+      </label>
+      <div class="row">
+        <span class="row-label">حالة المفتاح</span>
+        <span class="row-value" id="settings-openrouter-state">غير مضاف</span>
+      </div>
+      <button class="btn btn-ghost" id="btn-save-openrouter" type="button">حفظ مفتاح OpenRouter</button>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">Cloudflare Workers AI (لسه مش مفعّل)</h3>
+      <p class="card-note">الخانات جاهزة، وتشتغل أول ما حساب Cloudflare يتأكد. نص + صور + صوت في باقة واحدة.</p>
+      <label class="field">
+        <span class="field-label">Account ID</span>
+        <input id="settings-cf-id" type="text" dir="ltr" autocomplete="off" placeholder="account id">
+      </label>
+      <label class="field">
+        <span class="field-label">API Token</span>
+        <input id="settings-cf-token" type="password" dir="ltr" autocomplete="off" placeholder="token">
+      </label>
+      <button class="btn btn-ghost" id="btn-save-cf" type="button">حفظ بيانات Cloudflare</button>
     </div>
 
     <div class="card">
