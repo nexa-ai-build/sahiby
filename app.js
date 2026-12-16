@@ -302,19 +302,11 @@
         return;
       }
 
-      var reader = res.body.getReader();
-      var decoder = new TextDecoder();
-      var first = true;
-      while (true) {
-        var chunk = await reader.read();
-        if (chunk.done) break;
-        var piece = decoder.decode(chunk.value, { stream: true });
-        if (!piece) continue;
-        if (first) { bubble.innerHTML = ""; first = false; }
-        full += piece;
-        bubble.textContent = full;
-        scrollBottom();
-      }
+      full = await res.text();
+      if (first) { bubble.innerHTML = ""; first = false; }
+      bubble.textContent = full;
+      scrollBottom();
+
       if (!full.trim()) {
         bubble.classList.add("is-error");
         bubble.textContent = "الموديل رجّع رد فاضي.";
