@@ -22,6 +22,7 @@
     settings: null,
     models: [],
     attach: null,
+    useSearch: false,
     sending: false,
     authMode: "login",
     displayName: ""
@@ -170,6 +171,12 @@
   }
 
   /* ---------------- render: chat ---------------- */
+  function parseImageMessage(content) {
+    var m = /^\[image\]\s*([^|]*)\|(\d+)/.exec(content || "");
+    if (!m) return null;
+    return { prompt: m[1].trim(), url: imageUrlFor(m[1].trim(), Number(m[2])) };
+  }
+
   function renderMessages() {
     var box = $("messages");
     box.innerHTML = "";
@@ -184,9 +191,57 @@
       return;
     }
     state.messages.forEach(function (m) {
-      box.appendChild(bubbleFor(m.role, m.content, {}).row);
+      var opts = {};
+      var parsed = parseImageMessage(m.content);
+      if (parsed) opts.imageUrl = parsed.url;
+      box.appendChild(bubbleFor(m.role, m.content, opts).row);
     });
     scrollBottom();
+  }
+
+  function linkifyInto(el, text) {
+    var re = /(https?:\/\/[^\s)]+)/g;
+    var last = 0;
+    var m;
+    while ((m = re.exec(text)) !== null) {
+      if (m.index > last) el.appendChild(document.createTextNode(text.slice(last, m.index)));
+      var a = document.createElement("a");
+      a.href = m[1];
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.textContent = m[1];
+      el.appendChild(a);
+      last = m.index + m[1].length;
+    }
+    if (last < text.length) el.appendChild(document.createTextNode(text.slice(last)));
+  }
+
+  function addSpeakButton(bubble, text) {
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "speak-btn";
+    btn.textContent = "🔊 اسمع";
+    var synth = window.speechSynthesis;
+    if (!synth || typeof window.SpeechSynthesisUtterance !== "function") {
+      btn.disabled = true;
+      btn.title = "المتصفح ده مش بيدعم قراءة النص بصوت";
+      btn.textContent = "🔇 الصوت مش مدعوم";
+    }
+    btn.addEventListener("click", function () {
+      if (!synth) return;
+      synth.cancel();
+      var u = new window.SpeechSynthesisUtterance(text.slice(0, 1200));
+      u.lang = "ar-EG";
+      var v = (synth.getVoices() || []).find(function (x) { return (x.lang || "").indexOf("ar") === 0; });
+      if (v) u.voice = v;
+      synth.speak(u);
+    });
+    bubble.appendChild(btn);
+  }
+
+  function imageUrlFor(prompt, seed) {
+    return "https://image.pollinations.ai/prompt/" + encodeURIComponent(prompt.slice(0, 400)) +
+      "?width=768&height=768&nologo=true&seed=" + (seed || 1);
   }
 
   function bubbleFor(role, text, opts) {
@@ -197,8 +252,16 @@
     bubble.className = "bubble" + (opts.error ? " is-error" : "");
     if (opts.typing) {
       bubble.innerHTML = '<span class="typing"><i></i><i></i><i></i></span><span class="typing-label">بيفكر…</span>';
-    } else {
+    } else if (opts.imageUrl) {
       bubble.textContent = text;
+      var img = document.createElement("img");
+      img.className = "gen-img";
+      img.alt = "صورة مولّدة";
+      img.src = opts.imageUrl;
+      bubble.appendChild(img);
+    } else {
+      linkifyInto(bubble, text);
+      if (role === "assistant" && text) addSpeakButton(bubble, text);
     }
     row.appendChild(bubble);
     return { row: row, bubble: bubble };
@@ -390,7 +453,7 @@
           "apikey": CFG.SUPABASE_ANON_KEY,
           "Authorization": "Bearer " + token
         },
-        body: JSON.stringify({ mode: "chat", conversation_id: state.conversationId, message: outgoing })
+        body: JSON.stringify({ mode: "chat", conversation_id: state.conversationId, message: outgoing, use_search: !!state.useSearch })
       });
 
       if (!res.ok) {
@@ -420,6 +483,77 @@
       $("btn-send").disabled = false;
       $("chat-sub").textContent = "جاهز";
       loadConversations();
+    }
+  }
+
+  function toggleSearch() {
+    state.useSearch = !state.useSearch;
+    var b = $("btn-search");
+    if (b) b.classList.toggle("is-active", state.useSearch);
+    toast(state.useSearch ? "البحث في الإنترنت مفعّل" : "البحث اتقفل");
+  }
+
+  async function sendImage() {
+    var prompt = $("input").value.trim();
+    if (!prompt) { toast("اكتب وصف الصورة الأول."); return; }
+    if (!state.settings || (!state.settings.gemini_key && !state.settings.groq_key)) {
+      toast("أضف مفتاح من الإعدادات الأول (المحادثة بتشتغل بالمفتاح).");
+      showScreen("settings");
+      return;
+    }
+    if (!state.conversationId) {
+      var made = await createConversation(null);
+      if (!made) return;
+    }
+    $("input").value = "";
+    autoGrow();
+    var seed = Math.floor(Math.random() * 100000);
+    var shown = "صورة: " + prompt;
+    var stored = "[image] " + prompt + "|" + seed;
+    var url = imageUrlFor(prompt, seed);
+
+    state.messages.push({ role: "user", content: shown, created_at: new Date().toISOString() });
+    appendBubble("user", shown);
+    await sb.from("messages").insert({ conversation_id: state.conversationId, user_id: state.user.id, role: "user", content: shown });
+
+    var bubble = appendBubble("assistant", prompt, { imageUrl: url });
+    var img = bubble.querySelector("img");
+    if (img) {
+      img.addEventListener("error", function () {
+        bubble.textContent = "مولّد الصور مشغول أو الحد اليومي خلص. استنى دقيقة وجرّب تاني.";
+        bubble.classList.add("is-error");
+      });
+    }
+    await sb.from("messages").insert({ conversation_id: state.conversationId, user_id: state.user.id, role: "assistant", content: stored });
+    loadConversations();
+  }
+
+  function startMic() {
+    var Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    var btn = $("btn-mic");
+    if (!Rec) {
+      if (btn) { btn.disabled = true; btn.title = "المتصفح مش بيدعم تحويل الكلام لنص"; }
+      toast("المتصفح ده مش بيدعم تحويل الكلام لنص. جرّب Chrome أو افتح من الكمبيوتر.");
+      return;
+    }
+    try {
+      var rec = new Rec();
+      rec.lang = "ar-EG";
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      if (btn) btn.classList.add("is-active");
+      rec.onresult = function (e) {
+        var t = e.results[0][0].transcript;
+        var input = $("input");
+        input.value = (input.value + " " + t).trim();
+        autoGrow();
+      };
+      rec.onerror = function () { toast("مقدرتش أسمع الكلام. جرّب تاني."); };
+      rec.onend = function () { if (btn) btn.classList.remove("is-active"); };
+      rec.start();
+      toast("بتسمعك… اتكلم");
+    } catch (e) {
+      toast("مش قادر أفتح الميكروفون.");
     }
   }
 
@@ -610,6 +744,10 @@
     var s = state.settings || {};
     $("settings-key-state").textContent = s.gemini_key ? "محفوظ ✓" : "غير مضاف";
     $("settings-groq-state").textContent = s.groq_key ? "محفوظ ✓" : "غير مضاف";
+    $("settings-openrouter-state").textContent = s.openrouter_key ? "محفوظ ✓" : "غير مضاف";
+    $("settings-openrouter").placeholder = s.openrouter_key ? "•••••••• (محفوظ)" : "sk-or-…";
+    $("settings-cf-id").value = s.cf_account_id || "";
+    $("settings-cf-token").placeholder = s.cf_token ? "•••••••• (محفوظ)" : "token";
     $("settings-key").placeholder = s.gemini_key ? "•••••••• (محفوظ — اكتب مفتاح جديد للتغيير)" : "AIza…";
     $("settings-groq").placeholder = s.groq_key ? "•••••••• (محفوظ)" : "gsk_…";
     $("settings-name").value = state.displayName || "";
@@ -658,6 +796,27 @@
     $("settings-groq").value = "";
     await loadSettings();
     toast("اتحفظ مفتاح Groq كبديل تلقائي");
+  }
+
+  async function saveOpenrouter() {
+    var key = $("settings-openrouter").value.trim();
+    if (!key) { toast("الصق المفتاح الأول."); return; }
+    var res = await sb.from("user_settings").upsert({ user_id: state.user.id, openrouter_key: key, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+    if (res.error) { toast("تعذر حفظ المفتاح: " + res.error.message); return; }
+    $("settings-openrouter").value = "";
+    await loadSettings();
+    toast("اتحفظ مفتاح OpenRouter");
+  }
+
+  async function saveCloudflare() {
+    var id = $("settings-cf-id").value.trim();
+    var token = $("settings-cf-token").value.trim();
+    if (!id || !token) { toast("اكتب Account ID والتوكن."); return; }
+    var res = await sb.from("user_settings").upsert({ user_id: state.user.id, cf_account_id: id, cf_token: token, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+    if (res.error) { toast("تعذر الحفظ: " + res.error.message); return; }
+    $("settings-cf-token").value = "";
+    await loadSettings();
+    toast("اتحفظت بيانات Cloudflare (هتشتغل لما الحساب يتأكد)");
   }
 
   async function saveName() {
@@ -775,6 +934,8 @@
     on("form-memory", "submit", addMemory);
     on("btn-save-key", "click", saveKey);
     on("btn-save-groq", "click", saveGroq);
+    on("btn-save-openrouter", "click", saveOpenrouter);
+    on("btn-save-cf", "click", saveCloudflare);
     on("btn-check-models", "click", checkModels);
     on("btn-save-model", "click", saveModel);
     on("btn-save-name", "click", saveName);
@@ -804,6 +965,9 @@
       e.target.value = "";
       if (f) uploadFile(f);
     });
+    on("btn-search", "click", toggleSearch);
+    on("btn-image", "click", sendImage);
+    on("btn-mic", "click", startMic);
     on("btn-attach", "click", function () {
       showScreen("files");
       toast("اختار ملف واضغط «استخدم»");
