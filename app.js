@@ -8,6 +8,7 @@
   });
 
   var $ = function (id) { return document.getElementById(id); };
+  function on(id, ev, fn) { var el = $(id); if (el) el.addEventListener(ev, fn); }
 
   var state = {
     user: null,
@@ -768,21 +769,22 @@
     Array.prototype.forEach.call(document.querySelectorAll("[data-auth-tab]"), function (b) {
       b.addEventListener("click", function () { setAuthMode(b.dataset.authTab); });
     });
-    $("form-auth").addEventListener("submit", submitAuth);
-    $("composer").addEventListener("submit", sendMessage);
-    $("form-memory").addEventListener("submit", addMemory);
-    $("btn-save-key").addEventListener("click", saveKey);
-    $("btn-save-groq").addEventListener("click", saveGroq);
-    $("btn-check-models").addEventListener("click", checkModels);
-    $("btn-save-model").addEventListener("click", saveModel);
-    $("btn-save-name").addEventListener("click", saveName);
-    $("btn-logout").addEventListener("click", logout);
-    $("btn-new-chat").addEventListener("click", function () { createConversation(null); showScreen("chat"); });
-    $("btn-conversations").addEventListener("click", function () {
+    on("form-auth", "submit", submitAuth);
+    on("composer", "submit", sendMessage);
+    on("form-memory", "submit", addMemory);
+    on("btn-save-key", "click", saveKey);
+    on("btn-save-groq", "click", saveGroq);
+    on("btn-check-models", "click", checkModels);
+    on("btn-save-model", "click", saveModel);
+    on("btn-save-name", "click", saveName);
+    on("btn-logout", "click", logout);
+    var newChatBtn = $("btn-new-chat");
+    if (newChatBtn) newChatBtn.addEventListener("click", function () { createConversation(null); showScreen("chat"); });
+    on("btn-conversations", "click", function () {
       renderConversations();
       $("sheet-conversations").hidden = false;
     });
-    $("btn-agents").addEventListener("click", function () {
+    on("btn-agents", "click", function () {
       renderAgents();
       $("sheet-agents").hidden = false;
     });
@@ -795,19 +797,19 @@
     Array.prototype.forEach.call(document.querySelectorAll(".nav-btn"), function (b) {
       b.addEventListener("click", function () { showScreen(b.dataset.screen); });
     });
-    $("btn-pick-file").addEventListener("click", function () { $("file-input").click(); });
-    $("file-input").addEventListener("change", function (e) {
+    on("btn-pick-file", "click", function () { $("file-input").click(); });
+    on("file-input", "change", function (e) {
       var f = e.target.files && e.target.files[0];
       e.target.value = "";
       if (f) uploadFile(f);
     });
-    $("btn-attach").addEventListener("click", function () {
+    on("btn-attach", "click", function () {
       showScreen("files");
       toast("اختار ملف واضغط «استخدم»");
     });
-    $("attach-clear").addEventListener("click", clearAttach);
-    $("input").addEventListener("input", autoGrow);
-    $("input").addEventListener("keydown", function (e) {
+    on("attach-clear", "click", clearAttach);
+    on("input", "input", autoGrow);
+    on("input", "keydown", function (e) {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
         sendMessage();
