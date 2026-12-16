@@ -1,0 +1,454 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>صاحبي — مساعدك الذكي</title>
+<meta http-equiv="cache-control" content="no-cache">
+<meta http-equiv="pragma" content="no-cache">
+<meta http-equiv="expires" content="0">
+<script>
+// امنع أي نسخة قديمة محفوظة على الجهاز: امسح service worker والكاش مرة واحدة في كل جلسة.
+if('serviceWorker' in navigator){navigator.serviceWorker.getRegistrations().then(rs=>rs.forEach(r=>r.unregister())).catch(()=>{});}
+if(window.caches && !sessionStorage.getItem('sahiby_purged')){caches.keys().then(ks=>Promise.all(ks.map(k=>caches.delete(k)))).then(()=>sessionStorage.setItem('sahiby_purged','1')).catch(()=>{});}
+</script>
+<link rel="preload" href="fonts/cairo-arabic.woff2" as="font" type="font/woff2" crossorigin>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+@font-face{font-family:"Cairo";font-style:normal;font-weight:200 1000;font-display:swap;src:url("fonts/cairo-arabic.woff2") format("woff2");}
+@font-face{font-family:"Cairo";font-style:normal;font-weight:200 1000;font-display:swap;src:url("fonts/cairo-latin.woff2") format("woff2");}
+</style>
+<style>
+:root{--bg:#070707;--panel:#11100d;--panel2:#19150f;--gold:#eab45f;--gold2:#ffdc9a;--text:#f8f1e3;--muted:#b7aa94;--line:#4a3820}
+*{box-sizing:border-box}html,body{height:100%;height:100dvh;overflow:hidden}body{margin:0;background:radial-gradient(ellipse at top,#21170c 0,#090909 48%,#050505 100%);color:var(--text);font-family:"Cairo",system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;min-height:0;height:var(--app-h,100dvh);display:flex;flex-direction:column;overflow:hidden}
+header{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:#090909eF}
+.brand{font-weight:800;color:var(--gold2);font-size:22px;letter-spacing:.3px}.sub{font-size:12px;color:var(--muted)}
+select,input,textarea,button{font:inherit}select,input{background:#17130e;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px}
+button{background:linear-gradient(135deg,#f1c477,#b77a2e);color:#1a1005;border:0;border-radius:11px;padding:10px 15px;font-weight:750;cursor:pointer}
+button.secondary{background:#1a1712;color:var(--gold2);border:1px solid var(--line)}button:disabled{opacity:.55;cursor:not-allowed}
+#auth{max-width:430px;width:calc(100% - 28px);margin:35px auto;padding:22px;background:var(--panel);border:1px solid var(--line);border-radius:18px}
+#auth input{width:100%;margin:7px 0}#app{display:none;width:100%;max-width:1000px;margin:auto;flex:1;min-height:0;flex-direction:column}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;padding:12px}.toolbar>*{font-size:13px}
+#chat{padding:12px 16px;flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;scroll-behavior:smooth}
+.msg{max-width:88%;padding:12px 14px;border-radius:15px;margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}
+.user{background:#6c471d;margin-left:auto;color:#fff8e9}.assistant{background:#15130f;border:1px solid var(--line);margin-right:auto}
+.composer{position:sticky;bottom:0;z-index:6;padding:12px 16px calc(14px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line);background:#090909}
+#prompt{width:100%;min-height:75px;resize:vertical;background:#14110d;color:var(--text);border:1px solid var(--line);border-radius:13px;padding:12px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px;align-items:center}.hint{color:var(--muted);font-size:12px}
+.iconbtn{background:#1a1712;color:var(--gold2);border:1px solid var(--line);border-radius:12px;padding:9px 13px;font-size:19px;line-height:1;font-weight:400}
+#menu{position:fixed;inset:0;background:#000000cc;display:none;z-index:60;padding:64px 14px 14px;overflow:auto}
+#menu.open{display:block}
+.menuCard{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:10px;max-width:430px;margin:0 auto}
+.menuCard select{width:100%}
+.menuCard .row{display:flex;gap:8px;flex-wrap:wrap}
+.menuCard .row button{flex:1 1 auto}
+#status{color:var(--gold2);font-size:12px;padding:0 16px 10px}
+a{color:var(--gold2)}
+html,body{scrollbar-width:thin;scrollbar-color:#4a3820 #0a0a0a}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track{background:#0a0a0a}
+::-webkit-scrollbar-thumb{background:#4a3820;border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:#6b5228}
+#prompt{scrollbar-width:thin;scrollbar-color:#4a3820 #14110d}@media(max-width:600px){header{align-items:flex-start}.msg{max-width:95%}#chat{max-height:none}}
+</style>
+</head>
+<body>
+<header>
+ <div><div class="brand">✦ صاحبي</div><div class="sub">مساعدك الذكي — مساحة عملك الخاصة</div></div>
+ <button class="iconbtn" type="button" aria-label="القائمة" onclick="toggleMenu()">☰</button>
+</header>
+
+<div id="menu" onclick="if(event.target===this)toggleMenu()">
+ <div class="menuCard">
+  <div class="sub">القائمة</div>
+  <div id="accountBar" style="display:none;gap:8px;align-items:center;flex-wrap:wrap"><span id="userEmail" class="sub"></span><button class="secondary" onclick="signOut()">خروج</button></div>
+  <select id="agent"><option value="general">🤖 المساعد العام</option><option value="marketer">📢 مدير التسويق</option><option value="researcher">🔎 الباحث والمحلل</option><option value="writer">✍️ الكاتب والمترجم</option><option value="developer">💻 المطور</option><option value="executor">⚡ مخطط المهام</option></select>
+  <select id="model"><option value="openai/gpt-oss-120b">GPT-OSS 120B</option><option value="qwen/qwen3.8-27b">Qwen 3.8 27B</option><option value="llama-3.3-70b-versatile">Llama 3.3 70B</option></select>
+  <div class="row"><button class="secondary" onclick="newChat()">محادثة جديدة</button><button class="secondary" onclick="menuVoice()">🎙️ إدخال صوتي</button></div>
+  <div class="hint">الصور والبحث بيتفعّلوا لوحدهم من كلامك. الملفات من أيقونة 📎.</div>
+  <div class="hint" id="appVersion" style="text-align:center;opacity:.65;margin-top:4px">الإصدار 106</div>
+ </div>
+</div>
+
+<section id="auth">
+ <h2 style="color:var(--gold2);margin-top:0">ابدأ مع صاحبي</h2>
+ <input id="email" type="email" placeholder="البريد الإلكتروني" autocomplete="email">
+ <input id="password" type="password" placeholder="كلمة المرور (8 أحرف على الأقل)" autocomplete="current-password">
+ <div class="actions"><button onclick="signIn()">دخول</button><button class="secondary" onclick="signUp()">إنشاء حساب</button></div>
+ <button class="secondary" id="emailLinkButton" type="button" onclick="sendSignInLink()">ابعتلي لينك دخول على إيميلي</button>
+ <p id="authStatus" class="hint" role="status">أنشئ حسابك أول مرة، ثم سجّل الدخول.</p>
+</section>
+
+<main id="app">
+ <div id="chat"></div>
+ <div id="status"></div>
+ <div class="composer">
+  <textarea id="prompt" placeholder="اكتب رسالتك..."></textarea>
+  <div class="actions">
+   <button class="secondary" type="button" aria-label="إرفاق ملف" onclick="document.getElementById('file').click()">📎</button>
+   <input id="file" type="file" accept=".pdf,.txt,.md" hidden onchange="readFile(event)">
+   <button onclick="sendMessage()">إرسال</button>
+   <input id="prewarmSpeech" type="checkbox" hidden style="display:none">
+   <span id="fileStatus" class="hint"></span>
+  </div>
+ </div>
+</main>
+
+<script>
+const SUPABASE_URL = "https://byxkabdernporeuhreok.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_WsIYQ0tvkbUiSexx9O_K9w_WbRn65J-";
+const EDGE_FUNCTION_URL = SUPABASE_URL + "/functions/v1/ai-brain";
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+let conversationId = localStorage.getItem("sahiby_conv") || crypto.randomUUID();
+localStorage.setItem("sahiby_conv", conversationId);
+let fileText = "";
+let busy = false;
+let localHistory = [];
+
+const $ = id => document.getElementById(id);
+function status(message){ $("status").textContent = message; }
+function toggleMenu(){ $("menu").classList.toggle("open"); }
+function menuVoice(){ toggleMenu(); voiceInput(); }
+// كشف النية من الكلام: صور وبحث من غير أزرار.
+const IMAGE_RE = /(ارسم|ارسملي|ارسم\s*لى|ارسم\s*لي|اعمل\s*(لى|لي)?\s*(صور|صورة|صوره)|صورة|صوره|تخيل|تخيّل|رسم|photo|image|draw|picture|imagine)/i;
+const SEARCH_RE = /(أخبار|اخبار|خبر|آخر\s*الأخبار|اخر\s*الاخبار|النهاردة|النهارده|أسعار|اسعار|سعر|الدولار|اليورو|الذهب|الفضة|البورصة|مباراة|مباريات|نتيجة|ترتيب|من\s*هو|مين\s*هو|مين\s*رئيس|مين\s*المدرب|كام\s*سعر|إصدار|اصدار|حاليا|حالياً|دلوقتي|2025|2026)/i;
+function isImageRequest(text){ return IMAGE_RE.test(text); }
+function isSearchRequest(text){ return SEARCH_RE.test(text); }
+function cleanImagePrompt(text){
+ const t = text.replace(/^(اعمل|اعملي|اعمل\s*لي|ارسم|ارسملي|ارسم\s*لي|صمم|خيّل|تخيل)\s*(لي|لى)?\s*(صور|صورة|صوره)?\s*/i, "").trim();
+ return t || text;
+}
+function authStatus(message){ $("authStatus").textContent = message; }
+
+async function restoreSession(){
+ const {data:{session}} = await sb.auth.getSession();
+ if(session) showApp(session.user);
+}
+let voiceUserId="";
+function showApp(user){
+ voiceUserId=user.id;
+ const pw=$("prewarmSpeech"); if(pw) pw.checked=localStorage.getItem("sahiby_audio_opt_in:"+user.id)==="yes";
+ loadHistory().catch(()=>{});
+ $("auth").style.display="none"; $("app").style.display="flex"; $("accountBar").style.display="flex";
+ $("userEmail").textContent=user.email || "حسابك";
+}
+async function signUp(){
+ const email=$("email").value.trim(), password=$("password").value;
+ if(!email || password.length<8){authStatus("أدخل بريدًا صحيحًا وكلمة مرور من 8 أحرف على الأقل.");return;}
+ authStatus("جارٍ إنشاء الحساب...");
+ const {error}=await sb.auth.signUp({email,password});
+ authStatus(error ? error.message : "تم إرسال طلب التسجيل. افحص بريدك لتأكيد الحساب إذا طُلب ذلك، ثم سجّل الدخول.");
+}
+async function sendSignInLink(){
+ const field=$("email"), email=field.value.trim(), button=$("emailLinkButton");
+ if(!email || !field.checkValidity()) {authStatus("اكتب بريد إلكتروني صحيح الأول.");field.focus();return;}
+ button.disabled=true;
+ authStatus("بنبعت لينك الدخول...");
+ try {
+  const {error}=await sb.auth.signInWithOtp({email,options:{shouldCreateUser:false,emailRedirectTo:new URL('./',location.href).href}});
+  if(error){authStatus(error.status===429 ? "استنى دقيقة وجرب تاني، أو ادخل بكلمة المرور." : "مقدرناش نبعت لينك الدخول. جرّب كلمة المرور.");return;}
+  authStatus("راجع بريدك عشان تفتح لينك الدخول.");
+ } catch {authStatus("تعذر الاتصال. جرّب تاني أو ادخل بكلمة المرور.");}
+ finally {button.disabled=false;}
+}
+async function signIn(){
+ const email=$("email").value.trim(), password=$("password").value;
+ authStatus("جارٍ تسجيل الدخول...");
+ const {data,error}=await sb.auth.signInWithPassword({email,password});
+ if(error){authStatus(error.message);return;}
+ showApp(data.user); await loadHistory();
+}
+async function signOut(){await sb.auth.signOut();location.reload();}
+const pwRow=$("prewarmSpeech"); if(pwRow) pwRow.addEventListener("change",e=>{
+ if(!voiceUserId)return;
+ if(e.target.checked && !confirm("التحضير التلقائي ممكن يبعت أول ٢٠٠ حرف من الردود الجديدة لمزود الصوت ويستهلك من الحصة المجانية. تشغّله؟")) e.target.checked=false;
+ if(e.target.checked)localStorage.setItem("sahiby_audio_opt_in:"+voiceUserId,"yes");
+ else localStorage.removeItem("sahiby_audio_opt_in:"+voiceUserId);
+});
+sb.auth.onAuthStateChange((_event,session)=>{if(session)showApp(session.user);});
+
+function renderRich(el,text){
+ const re=/\[([^\]]{1,200})\]\((https?:\/\/[^\s)]+)\)/g; let last=0,m;
+ while((m=re.exec(text))){
+  if(m.index>last) el.appendChild(document.createTextNode(text.slice(last,m.index)));
+  const a=document.createElement("a");a.href=m[2];a.textContent=m[1];a.target="_blank";a.rel="noopener noreferrer";
+  a.style.color="var(--gold2)";a.style.textDecoration="underline";
+  el.appendChild(a); last=m.index+m[0].length;
+ }
+ if(last<text.length) el.appendChild(document.createTextNode(text.slice(last)));
+}
+function addBubble(role,text){
+ const div=document.createElement("div"); div.className="msg "+role;
+ // textContent يمنع إدخال HTML غير موثوق داخل الصفحة.
+ renderRich(div,text);
+ $("chat").appendChild(div); $("chat").scrollTop=$("chat").scrollHeight;
+ return div;
+}
+async function loadHistory(){
+ const {data,error}=await sb.from("chat_log").select("role,content,conversation_id")
+  .eq("conversation_id",conversationId).order("created_at",{ascending:true}).limit(50);
+ if(error){status("تعذر تحميل سجل المحادثة: "+error.message);return;}
+ $("chat").innerHTML="";
+ localHistory=(data||[]).map(m=>({role:m.role,content:m.content}));
+ (data||[]).forEach(m=>{
+  const b=addBubble(m.role==="user"?"user":"assistant",m.content);
+  if(m.role!=="user")attachSpeak(b,m.content);
+ });
+}
+async function saveMessage(role,content,userId){
+ let user = userId ? {id:userId} : null;
+ if(!user){ const r = await sb.auth.getUser(); user = r.data.user; }
+ if(!user) throw new Error("انتهت جلسة الدخول. سجّل الدخول مرة أخرى.");
+ const {error}=await sb.from("chat_log").insert({
+  user_id:user.id,conversation_id:conversationId,agent_role:$("agent").value,role,content
+ });
+ if(error) throw error;
+}
+async function sendMessage(){
+ if(busy)return;
+ const message=$("prompt").value.trim(); if(!message)return;
+ const {data:{session}}=await sb.auth.getSession();
+ if(!session){status("سجّل الدخول أولًا.");return;}
+ if(message.length>12000){status("الرسالة طويلة جدًا؛ اختصرها.");return;}
+ if(isImageRequest(message) && !fileText){ $("prompt").value=""; await makeImage(cleanImagePrompt(message), message); return; }
+ if($("agent").value==="executor" && !confirm("هذا الوكيل يضع خطة فقط ولا ينفذ إجراءً خارجيًا. هل تريد إرسال المهمة؟"))return;
+ const useSearch = isSearchRequest(message);
+ busy=true; $("prompt").value=""; $("prompt").disabled=true;
+ addBubble("user",message); const pending=addBubble("assistant","جاري التفكير...");
+ status("");
+ const t0=performance.now();
+ try{
+  const uid=session.user.id;
+  // حفظ رسالتك في الخلفية — ميعطّلش ظهور الرد.
+  saveMessage("user",message,uid).catch(()=>{});
+  const history=localHistory.slice(-10);
+  const response=await fetch(EDGE_FUNCTION_URL,{
+   method:"POST",
+   headers:{"Content-Type":"application/json","Authorization":"Bearer "+session.access_token,"apikey":SUPABASE_ANON_KEY},
+   body:JSON.stringify({message,history,agent:$("agent").value,model:$("model").value,useSearch,fileText,stream:true})
+  });
+  if(!response.ok){
+   const d=await response.json().catch(()=>({}));
+   throw new Error(d.details || d.error || ("خطأ HTTP "+response.status));
+  }
+  const ctype=response.headers.get("Content-Type")||"";
+  let replyText="", firstMs=0;
+  if(ctype.includes("text/event-stream") && response.body){
+   const reader=response.body.getReader(), dec=new TextDecoder();
+   let buf="", meta=null;
+   for(;;){
+    const {done,value}=await reader.read(); if(done)break;
+    buf+=dec.decode(value,{stream:true});
+    const parts=buf.split("\n\n"); buf=parts.pop()||"";
+    for(const part of parts){
+     const line=part.split("\n").find(l=>l.trim().startsWith("data:"));
+     if(!line)continue;
+     const payload=line.trim().slice(5).trim();
+     if(!payload||payload==="[DONE]")continue;
+     let j; try{j=JSON.parse(payload);}catch{continue;}
+     if(j.sahiby_meta){meta=j.sahiby_meta;continue;}
+     const delta=j&&j.choices&&j.choices[0]&&j.choices[0].delta?j.choices[0].delta.content:null;
+     if(typeof delta==="string" && delta){
+      if(!firstMs){firstMs=performance.now()-t0;}
+      replyText+=delta; pending.textContent=replyText; $("chat").scrollTop=$("chat").scrollHeight;
+     }
+    }
+   }
+   if(meta && meta.sources){
+    const bodyText=replyText.replace(/(?:^|\n)[ \t#*]*(?:المصادر|مصادر|Sources)[ \t*]*[:：][\s\S]*$/iu,"").trim();
+    replyText=(bodyText||"دي النتائج اللي لقيتها.")+"\n\nالمصادر:\n"+meta.sources;
+   }
+   if(!replyText.trim()) throw new Error("الرد رجع فاضي — جرّب تاني.");
+   pending.textContent="";renderRich(pending,replyText);
+  }else{
+   const data=await response.json().catch(()=>({}));
+   if(typeof data.reply!=="string")throw new Error("لم يصل رد مفهوم من السيرفر.");
+   replyText=data.reply; pending.textContent="";renderRich(pending,replyText);
+  }
+  const totalMs=performance.now()-t0;
+  localHistory.push({role:"user",content:message},{role:"assistant",content:replyText});
+  window.__lastTiming={firstMs:Math.round(firstMs),totalMs:Math.round(totalMs),chars:replyText.length,q:message};
+  attachSpeak(pending,replyText);
+  if($("prewarmSpeech")?.checked && !localArabicVoice() && !warmJob) {
+   warmJob=prepareWav(voiceText(replyText)).catch(()=>{}).finally(()=>{warmJob=null;});
+  }
+  await saveMessage("assistant",replyText,uid);
+  fileText="";$("fileStatus").textContent="";
+  status("");
+ }catch(err){pending.textContent="تعذر إكمال الطلب: "+err.message;status("حدث خطأ. راجع الإعدادات والاتصال.");}
+ finally{busy=false;$("prompt").disabled=false;$("prompt").focus();}
+}
+
+let auxConvId=null;
+async function auxConversation(){
+ if(auxConvId) return auxConvId;
+ try{
+  const r=await sb.from("conversations").select("id").order("updated_at",{ascending:false}).limit(1);
+  if(r.data && r.data.length){auxConvId=r.data[0].id;return auxConvId;}
+  const {data:{user}}=await sb.auth.getUser();
+  const ins=await sb.from("conversations").insert({user_id:user.id,title:"محادثة جديدة"}).select("id").single();
+  if(ins.data) auxConvId=ins.data.id;
+ }catch(e){}
+ return auxConvId;
+}
+
+async function callChat(payload){
+ const {data:{session}}=await sb.auth.getSession();
+ if(!session) throw new Error("سجّل الدخول أولًا.");
+ if(!payload.conversation_id){ const cid=await auxConversation(); if(cid) payload.conversation_id=cid; }
+ const r=await fetch(SUPABASE_URL+"/functions/v1/chat",{
+  method:"POST",
+  headers:{"Content-Type":"application/json","apikey":SUPABASE_ANON_KEY,"Authorization":"Bearer "+session.access_token},
+  body:JSON.stringify(payload)
+ });
+ return {ok:r.ok, data: await r.json().catch(()=>({}))};
+}
+
+let lastAudio=null,activeSpeech=null,voiceButton=null,warmJob=null;
+const wavCache=new Map(),wavRequests=new Map();
+const voiceText=text=>text.split(/\n\s*المصادر:/u)[0].trim().slice(0,200);
+function localArabicVoice(){
+ return window.speechSynthesis?.getVoices().find(v=>v.localService && v.lang.toLowerCase().startsWith("ar"));
+}
+function attachSpeak(container,text){
+ if(!voiceText(text))return;
+ const b=document.createElement("button");b.className="secondary";b.style.marginTop="8px";b.textContent="🔊 اسمع";
+ b.onclick=()=>speak(voiceText(text),b);container.appendChild(b);
+}
+function prepareWav(text) {
+ const userId=voiceUserId;
+ const cacheId=userId+":"+text;
+ if(!userId || !text)return Promise.reject(new Error("no_voice_context"));
+ if(wavCache.has(cacheId))return Promise.resolve(wavCache.get(cacheId));
+ if (wavRequests.has(cacheId))return wavRequests.get(cacheId);
+ const req=(async()=>{
+  const hash=[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode("charon-v1:"+text)))].map(x=>x.toString(16).padStart(2,"0")).join("");
+  if(userId!==voiceUserId)throw new Error("account_changed");
+  const file=userId+"/tts/"+hash+".wav";
+  const bucket=sb.storage.from("assistant_files");
+  const saved=await bucket.download(file).catch(()=>({data:null}));
+  let blob=saved.data;
+  if(!blob || !blob.size){
+   const r=await callChat({mode:"tts",voice:"Charon",text});
+   if(!r.ok || !r.data?.audio_base64)throw new Error("no_audio");
+   const bytes=Uint8Array.from(atob(r.data.audio_base64),c=>c.charCodeAt(0));
+   if(bytes.length<44 || String.fromCharCode(...bytes.slice(0,4))!=="RIFF")throw new Error("invalid_wav");
+   blob=new Blob([bytes],{type:"audio/wav"});
+   if(userId===voiceUserId)bucket.upload(file,blob,{contentType:"audio/wav",upsert:false}).catch(()=>{});
+  }
+  if(userId!==voiceUserId)throw new Error("account_changed");
+  const url=URL.createObjectURL(blob), a=new Audio(url);a.preload="auto";
+  if(wavCache.size>=20){const oldest=wavCache.keys().next().value;URL.revokeObjectURL(wavCache.get(oldest).url);wavCache.delete(oldest);}
+  const result={url,audio:a};wavCache.set(cacheId,result);return result;
+ })().finally(()=>wavRequests.delete(cacheId));
+ wavRequests.set(cacheId,req);return req;
+}
+async function speak(short,btn,skipLocal=false){
+ if(voiceButton===btn&&(lastAudio&&!lastAudio.paused||activeSpeech)){
+  if(lastAudio)lastAudio.pause();
+  const wasSpeaking=!!activeSpeech;activeSpeech=null;voiceButton=null;
+  if(wasSpeaking)window.speechSynthesis.cancel();
+  btn.textContent="🔊 اسمع";return;
+ }
+ if(voiceButton){voiceButton.disabled=false;voiceButton.textContent="🔊 اسمع";}
+ if(lastAudio)lastAudio.pause();
+ const wasSpeaking=!!activeSpeech;activeSpeech=null;voiceButton=null;
+ if(wasSpeaking)window.speechSynthesis.cancel();
+ voiceButton=btn;
+ const done=()=>{if(voiceButton===btn){voiceButton=null;activeSpeech=null;btn.disabled=false;btn.textContent="🔊 اسمع";}};
+ const ar=skipLocal?null:localArabicVoice();
+ if(ar){
+  const u=new SpeechSynthesisUtterance(short);u.voice=ar;u.lang=ar.lang;
+  u.onend=done;u.onerror=()=>{if(activeSpeech===u&&voiceButton===btn){done();speak(short,btn,true);}};
+  activeSpeech=u;btn.textContent="⏸ وقّف";window.speechSynthesis.speak(u);return;
+ }
+ btn.disabled=true;btn.textContent="…بيتجهز الصوت";
+ try{
+  const cached=wavCache.get(voiceUserId+":"+short);
+  const clip=cached||await prepareWav(short);
+  if(voiceButton!==btn)return;
+  const a=clip.audio;lastAudio=a;a.currentTime=0;a.dataset.text=short;a.onended=done;
+  try{await a.play();}catch(e){if(e.name!=="NotAllowedError")throw e;done();btn.textContent="▶ شغّل الصوت";return;}
+  if(voiceButton===btn){btn.disabled=false;btn.textContent="⏸ وقّف";}
+ }catch(e){if(voiceButton===btn){done();status("الصوت مشتغلش. جرّب تاني.");}}
+}
+
+async function makeImage(imagePrompt, originalText){
+ const prompt=(imagePrompt||$("prompt").value||"").trim();
+ if(!prompt){status("اكتب وصف الصورة الأول.");return;}
+ if(busy)return;
+ busy=true;$("prompt").value="";$("prompt").disabled=true;
+ addBubble("user", originalText || ("صورة: "+prompt));
+ const pending=addBubble("assistant","بجهّز الصورة…");
+ status("");
+ try{
+  const res=await callChat({mode:"image",prompt:prompt,seed:Math.floor(Math.random()*100000)});
+  const data=res.data||{};
+  if(!res.ok||(!data.image_base64&&!data.image_url)) throw new Error(data.error||(data.busy?"المولّد مشغول دلوقتي، جرّب تاني بعد دقيقة.":"فشل التوليد"));
+  pending.textContent="";
+  const img=document.createElement("img");
+  img.style.cssText="display:block;width:100%;height:auto;border-radius:12px;margin-top:8px;border:1px solid var(--line)";
+  img.src=data.image_base64?("data:"+(data.mime||"image/jpeg")+";base64,"+data.image_base64):data.image_url;
+  pending.appendChild(img);
+  status("");
+ }catch(err){pending.textContent="تعذر توليد الصورة: "+err.message;}
+ finally{busy=false;$("prompt").disabled=false;}
+}
+
+function newChat(){conversationId=crypto.randomUUID();localStorage.setItem("sahiby_conv",conversationId);localHistory=[];$("chat").innerHTML="";status("");}
+async function readFile(event){
+ const file=event.target.files[0];if(!file)return;
+ $("fileStatus").textContent="جارٍ قراءة "+file.name;
+ try{
+  if(file.size>5*1024*1024)throw new Error("الحد الأقصى للملف 5 ميجابايت.");
+  if(file.type==="application/pdf" || file.name.toLowerCase().endsWith(".pdf")){
+   const pdfjs=window.pdfjsLib;
+   if(!pdfjs)throw new Error("تعذرت مكتبة قراءة PDF.");
+   pdfjs.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+   const pdf=await pdfjs.getDocument({data:await file.arrayBuffer()}).promise;
+   let text="";
+   for(let i=1;i<=pdf.numPages;i++){const page=await pdf.getPage(i);const c=await page.getTextContent();text+=c.items.map(x=>x.str).join(" ")+"\n";}
+   fileText=text.slice(0,12000);
+  }else{fileText=(await file.text()).slice(0,12000);}
+  let upMsg="";
+  try{
+   const s=await sb.auth.getSession();
+   const uid=s.data.session.user.id;
+   const safe=file.name.replace(/[^\w.\-]+/g,"_");
+   const path=uid+"/"+Date.now()+"-"+safe;
+   const up=await sb.storage.from("assistant_files").upload(path,file,{upsert:false,contentType:file.type||"application/octet-stream"});
+   if(!up.error) upMsg=" — مرفوع على حسابك";
+  }catch(e){}
+  $("fileStatus").textContent="تم تجهيز النص: "+file.name+upMsg+" (يُرسل مع الطلب التالي)";
+ }catch(err){fileText="";$("fileStatus").textContent=err.message;}
+ event.target.value="";
+}
+function voiceInput(){
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){alert("الإدخال الصوتي غير مدعوم في هذا المتصفح.");return;}
+ const rec=new SR();rec.lang="ar-EG";rec.onresult=e=>{$("prompt").value=e.results[0][0].transcript;};rec.start();
+}
+$("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendMessage();}});
+// متصفح الموبايل: اربط ارتفاع التطبيق بالمساحة الظاهرة فعلاً (visualViewport) عشان صف الكتابة يفضل فوق الكيبورد.
+function fitViewport(){
+ const vv=window.visualViewport;
+ const h=Math.round(vv?vv.height:window.innerHeight);
+ document.documentElement.style.setProperty("--app-h",h+"px");
+ const c=$("chat");
+ if(c) c.scrollTop=c.scrollHeight;
+}
+if(window.visualViewport){
+ visualViewport.addEventListener("resize",fitViewport);
+ visualViewport.addEventListener("scroll",fitViewport);
+}
+window.addEventListener("resize",fitViewport);
+window.addEventListener("orientationchange",()=>setTimeout(fitViewport,120));
+$("prompt").addEventListener("focus",()=>setTimeout(fitViewport,80));
+setTimeout(fitViewport,60);
+fitViewport();
+restoreSession();
+</script>
+</body>
+</html>
