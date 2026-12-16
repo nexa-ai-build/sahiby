@@ -2,276 +2,283 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#070707">
-<title>صاحبي — مساعدك الشخصي</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>صاحبي — مساعدك الذكي</title>
 <link rel="preload" href="fonts/cairo-arabic.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="styles.css?v=11">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+@font-face{font-family:"Cairo";font-style:normal;font-weight:200 1000;font-display:swap;src:url("fonts/cairo-arabic.woff2") format("woff2");}
+@font-face{font-family:"Cairo";font-style:normal;font-weight:200 1000;font-display:swap;src:url("fonts/cairo-latin.woff2") format("woff2");}
+</style>
+<style>
+:root{--bg:#070707;--panel:#11100d;--panel2:#19150f;--gold:#eab45f;--gold2:#ffdc9a;--text:#f8f1e3;--muted:#b7aa94;--line:#4a3820}
+*{box-sizing:border-box}html,body{height:100%;overflow:hidden}body{margin:0;background:radial-gradient(ellipse at top,#21170c 0,#090909 48%,#050505 100%);color:var(--text);font-family:"Cairo",system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;min-height:100vh;display:flex;flex-direction:column}
+header{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:#090909eF}
+.brand{font-weight:800;color:var(--gold2);font-size:22px;letter-spacing:.3px}.sub{font-size:12px;color:var(--muted)}
+select,input,textarea,button{font:inherit}select,input{background:#17130e;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px}
+button{background:linear-gradient(135deg,#f1c477,#b77a2e);color:#1a1005;border:0;border-radius:11px;padding:10px 15px;font-weight:750;cursor:pointer}
+button.secondary{background:#1a1712;color:var(--gold2);border:1px solid var(--line)}button:disabled{opacity:.55;cursor:not-allowed}
+#auth{max-width:430px;width:calc(100% - 28px);margin:35px auto;padding:22px;background:var(--panel);border:1px solid var(--line);border-radius:18px}
+#auth input{width:100%;margin:7px 0}#app{display:none;width:100%;max-width:1000px;margin:auto;flex:1;min-height:0;flex-direction:column}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;padding:12px}.toolbar>*{font-size:13px}
+#chat{padding:12px 16px;flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;scroll-behavior:smooth}
+.msg{max-width:88%;padding:12px 14px;border-radius:15px;margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}
+.user{background:#6c471d;margin-left:auto;color:#fff8e9}.assistant{background:#15130f;border:1px solid var(--line);margin-right:auto}
+.composer{padding:12px 16px 18px;border-top:1px solid var(--line);background:#090909}
+#prompt{width:100%;min-height:75px;resize:vertical;background:#14110d;color:var(--text);border:1px solid var(--line);border-radius:13px;padding:12px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px;align-items:center}.hint{color:var(--muted);font-size:12px}
+#status{color:var(--gold2);font-size:12px;padding:0 16px 10px}
+a{color:var(--gold2)}
+html,body{scrollbar-width:thin;scrollbar-color:#4a3820 #0a0a0a}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track{background:#0a0a0a}
+::-webkit-scrollbar-thumb{background:#4a3820;border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:#6b5228}
+#prompt{scrollbar-width:thin;scrollbar-color:#4a3820 #14110d}@media(max-width:600px){header{align-items:flex-start}.msg{max-width:95%}#chat{max-height:none}}
+</style>
 </head>
 <body>
-<div class="app">
+<header>
+ <div><div class="brand">✦ صاحبي</div><div class="sub">مساعدك الذكي — مساحة عملك الخاصة</div></div>
+ <div id="accountBar" style="display:none;gap:8px;align-items:center"><span id="userEmail" class="sub"></span><button class="secondary" onclick="signOut()">خروج</button></div>
+</header>
 
-  <!-- ============ 1. الدخول / حساب جديد ============ -->
-  <section class="screen screen-auth" id="screen-auth">
-    <div class="auth-wrap">
-      <div class="brand">
-        <div class="brand-mark">ص</div>
-        <h1 class="brand-name">صاحبي</h1>
-        <p class="brand-tag">مساعدك الشخصي: يحاورك، يتذكرك، ويساعدك في شغلك</p>
-      </div>
+<section id="auth">
+ <h2 style="color:var(--gold2);margin-top:0">ابدأ مع صاحبي</h2>
+ <input id="email" type="email" placeholder="البريد الإلكتروني" autocomplete="email">
+ <input id="password" type="password" placeholder="كلمة المرور (8 أحرف على الأقل)" autocomplete="current-password">
+ <div class="actions"><button onclick="signIn()">دخول</button><button class="secondary" onclick="signUp()">إنشاء حساب</button></div>
+ <p id="authStatus" class="hint">أنشئ حسابك أول مرة، ثم سجّل الدخول.</p>
+</section>
 
-      <div class="card auth-card">
-        <div class="tabs" role="tablist">
-          <button class="tab is-active" type="button" data-auth-tab="login">دخول</button>
-          <button class="tab" type="button" data-auth-tab="signup">حساب جديد</button>
-        </div>
-
-        <form id="form-auth" novalidate>
-          <label class="field">
-            <span class="field-label">البريد الإلكتروني</span>
-            <input id="auth-email" type="email" dir="ltr" inputmode="email" autocomplete="email" placeholder="name@example.com" required>
-          </label>
-          <label class="field">
-            <span class="field-label">كلمة المرور</span>
-            <input id="auth-password" type="password" dir="ltr" autocomplete="current-password" minlength="6" placeholder="٦ أحرف على الأقل" required>
-          </label>
-          <button class="btn btn-gold" id="btn-auth-submit" type="submit">دخول</button>
-          <p class="hint" id="auth-hint"></p>
-        </form>
-      </div>
-
-      <p class="auth-foot">بياناتك محفوظة في حسابك، ومفاتيح الذكاء الاصطناعي بتاعتك مش بتتحفظ في الصفحة.</p>
-    </div>
-  </section>
-
-  <!-- ============ 2. المحادثة ============ -->
-  <section class="screen screen-chat" id="screen-chat" hidden>
-    <header class="topbar">
-      <button class="icon-btn" id="btn-conversations" type="button" aria-label="المحادثات السابقة">☰</button>
-      <div class="topbar-title">
-        <span class="topbar-name" id="chat-title">صاحبي</span>
-        <span class="topbar-sub" id="chat-sub">جاهز</span>
-      </div>
-      <span class="topbar-actions">
-        <button class="icon-btn" id="btn-new-chat" type="button" aria-label="محادثة جديدة">＋</button>
-        <button class="icon-btn" id="btn-agents" type="button" aria-label="الوكلاء">◎</button>
-      </span>
-    </header>
-
-    <div class="messages" id="messages"></div>
-
-    <div class="attach-bar" id="attach-bar" hidden>
-      <span class="attach-chip" id="attach-chip"></span>
-      <button class="attach-clear" id="attach-clear" type="button" aria-label="إزالة المرفق">✕</button>
-    </div>
-
-    <form class="composer" id="composer">
-      <button class="icon-btn tool-btn" id="btn-attach" type="button" aria-label="إرفاق ملف">ملف</button>
-      <button class="icon-btn tool-btn" id="btn-search" type="button" aria-label="بحث في الإنترنت">بحث</button>
-      <button class="icon-btn tool-btn" id="btn-image" type="button" aria-label="توليد صورة">صورة</button>
-      <button class="icon-btn tool-btn" id="btn-mic" type="button" aria-label="كلام بصوتك">صوت</button>
-      <textarea id="input" rows="1" placeholder="اكتب رسالتك…" enterkeyhint="send" autocomplete="off"></textarea>
-      <button class="send-btn" id="btn-send" type="submit" aria-label="إرسال">↑</button>
-    </form>
-  </section>
-
-  <!-- ============ 3. الذاكرة ============ -->
-  <section class="screen screen-page" id="screen-memory" hidden>
-    <header class="page-head">
-      <h2>الذاكرة</h2>
-      <p class="page-sub">حقائق بيعرفها صاحبي عنك وبيستخدمها في أي محادثة جديدة.</p>
-    </header>
-    <form class="card mem-add" id="form-memory">
-      <input id="memory-input" type="text" placeholder="أضف معلومة تحب صاحبي يفتكرها…" maxlength="300">
-      <button class="btn btn-gold btn-sm" type="submit">حفظ</button>
-    </form>
-    <div class="mem-list" id="mem-list"></div>
-  </section>
-
-  <!-- ============ 4. الملفات ============ -->
-  <section class="screen screen-page" id="screen-files" hidden>
-    <header class="page-head">
-      <h2>الملفات</h2>
-      <p class="page-sub">ارفع ملف، واقرأ نصه جوّه المحادثة. الحد ١٠ ميجا للملف.</p>
-    </header>
-    <div class="card">
-      <input type="file" id="file-input" accept=".txt,.md,.csv,.json,.pdf,.html,.js,.css" hidden>
-      <button class="btn btn-gold" id="btn-pick-file" type="button">اختر ملف للرفع</button>
-      <p class="card-note" id="file-hint">النص المستخرج من الملف بيتحفظ في حسابك، والملف نفسه في مخزن خاص بك.</p>
-    </div>
-    <div class="mem-list" id="file-list"></div>
-  </section>
-
-  <!-- ============ 5. الإعدادات ============ -->
-  <section class="screen screen-page" id="screen-settings" hidden>
-    <header class="page-head">
-      <h2>الإعدادات</h2>
-      <p class="page-sub">حسابك، مفاتيح الموديلات، واختيار الموديل.</p>
-    </header>
-
-    <div class="card">
-      <div class="row">
-        <span class="row-label">الحساب</span>
-        <span class="row-value" id="settings-email" dir="ltr">—</span>
-      </div>
-      <label class="field">
-        <span class="field-label">الاسم اللي يناديك بيه صاحبي</span>
-        <input id="settings-name" type="text" maxlength="40" placeholder="مثال: محمد">
-      </label>
-      <button class="btn btn-ghost" id="btn-save-name" type="button">حفظ الاسم</button>
-    </div>
-
-    <div class="card">
-      <h3 class="card-title">مفتاح Gemini</h3>
-      <p class="card-note">المفتاح بيتخزن على السيرفر في حسابك، ومش بيظهر في كود الصفحة ولا بيتحفظ في المتصفح.</p>
-      <label class="field">
-        <span class="field-label">المفتاح</span>
-        <input id="settings-key" type="password" dir="ltr" autocomplete="off" placeholder="AIza…">
-      </label>
-      <div class="row">
-        <span class="row-label">حالة المفتاح</span>
-        <span class="row-value" id="settings-key-state">غير مضاف</span>
-      </div>
-      <button class="btn btn-gold" id="btn-save-key" type="button">حفظ مفتاح Gemini</button>
-    </div>
-
-    <div class="card">
-      <h3 class="card-title">مفتاح Groq (اختياري)</h3>
-      <p class="card-note">بديل تلقائي لو جوجل وقع أو الحصة خلصت. بيتخزن على السيرفر برضه.</p>
-      <label class="field">
-        <span class="field-label">المفتاح</span>
-        <input id="settings-groq" type="password" dir="ltr" autocomplete="off" placeholder="gsk_…">
-      </label>
-      <div class="row">
-        <span class="row-label">حالة المفتاح</span>
-        <span class="row-value" id="settings-groq-state">غير مضاف</span>
-      </div>
-      <button class="btn btn-ghost" id="btn-save-groq" type="button">حفظ مفتاح Groq</button>
-    </div>
-
-    <div class="card">
-      <h3 class="card-title">مفتاح OpenRouter (اختياري)</h3>
-      <p class="card-note">بديل تالت بموديلات مجانية. بيتخزن على السيرفر برضه.</p>
-      <label class="field">
-        <span class="field-label">المفتاح</span>
-        <input id="settings-openrouter" type="password" dir="ltr" autocomplete="off" placeholder="sk-or-…">
-      </label>
-      <div class="row">
-        <span class="row-label">حالة المفتاح</span>
-        <span class="row-value" id="settings-openrouter-state">غير مضاف</span>
-      </div>
-      <button class="btn btn-ghost" id="btn-save-openrouter" type="button">حفظ مفتاح OpenRouter</button>
-    </div>
-
-    <div class="card">
-      <h3 class="card-title">Cloudflare Workers AI (لسه مش مفعّل)</h3>
-      <p class="card-note">الخانات جاهزة، وتشتغل أول ما حساب Cloudflare يتأكد. نص + صور + صوت في باقة واحدة.</p>
-      <label class="field">
-        <span class="field-label">Account ID</span>
-        <input id="settings-cf-id" type="text" dir="ltr" autocomplete="off" placeholder="account id">
-      </label>
-      <label class="field">
-        <span class="field-label">API Token</span>
-        <input id="settings-cf-token" type="password" dir="ltr" autocomplete="off" placeholder="token">
-      </label>
-      <button class="btn btn-ghost" id="btn-save-cf" type="button">حفظ بيانات Cloudflare</button>
-    </div>
-
-    <div class="card">
-      <h3 class="card-title">حالة المزودين</h3>
-      <p class="card-note">اللي معطّل محتاج مفتاح — مش خطأ. المحادثة شغالة بأي مزود مفعّل.</p>
-      <div id="provider-status" class="prov-list"><p class="mem-empty">بيتحقق…</p></div>
-    </div>
-
-    <div class="card">
-      <h3 class="card-title">مزودين إضافيين (اختياري)</h3>
-      <p class="card-note">كل واحد بيتفعّل أول ما تحط مفتاحه. من غير مفتاح بيفضل معطّل بهدوء ومش بيأثر على المحادثة.</p>
-      <label class="field">
-        <span class="field-label">Tavily — بحث في الإنترنت بالمصادر (مفعّل)</span>
-        <input id="settings-tavily" type="password" dir="ltr" autocomplete="off" placeholder="tvly-…">
-      </label>
-      <label class="field">
-        <span class="field-label">Deepgram — تحويل الكلام لنص (هيتفعّل قريبًا)</span>
-        <input id="settings-deepgram" type="password" dir="ltr" autocomplete="off" placeholder="deepgram key">
-      </label>
-      <label class="field">
-        <span class="field-label">OCR.space — قراءة الصور (هيتفعّل قريبًا)</span>
-        <input id="settings-ocrspace" type="password" dir="ltr" autocomplete="off" placeholder="ocr key">
-      </label>
-      <label class="field">
-        <span class="field-label">Hugging Face — صور وموديلات (هيتفعّل قريبًا)</span>
-        <input id="settings-hf" type="password" dir="ltr" autocomplete="off" placeholder="hf_…">
-      </label>
-      <label class="field">
-        <span class="field-label">LlamaParse — قراءة PDF متقدم (هيتفعّل قريبًا)</span>
-        <input id="settings-llamaparse" type="password" dir="ltr" autocomplete="off" placeholder="llx-…">
-      </label>
-      <div class="row">
-        <span class="row-label">المحفوظ</span>
-        <span class="row-value" id="settings-extra-state">—</span>
-      </div>
-      <button class="btn btn-ghost" id="btn-save-extra" type="button">حفظ المفاتيح</button>
-    </div>
-
-    <div class="card">
-      <h3 class="card-title">الموديل</h3>
-      <p class="card-note">الموديل المستخدم في المحادثات. «تلقائي» معناها صاحبي يختار الأنسب المتاح على مفتاحك.</p>
-      <label class="field">
-        <span class="field-label">الموديل</span>
-        <select id="settings-model-select">
-          <option value="">تلقائي</option>
-        </select>
-      </label>
-      <div class="btn-row">
-        <button class="btn btn-ghost" id="btn-check-models" type="button">فحص الموديلات</button>
-        <button class="btn btn-ghost" id="btn-save-model" type="button">حفظ الاختيار</button>
-      </div>
-    </div>
-
-    <div class="card">
-      <button class="btn btn-danger" id="btn-logout" type="button">خروج</button>
-    </div>
-
-    <p class="build-note">المرحلة الأولى — نسخة تجريبية</p>
-  </section>
-
-  <!-- المحادثات السابقة -->
-  <div class="sheet" id="sheet-conversations" hidden>
-    <div class="sheet-backdrop" data-close-sheet></div>
-    <div class="sheet-panel">
-      <div class="sheet-head">
-        <h3>المحادثات</h3>
-        <button class="icon-btn" type="button" data-close-sheet aria-label="إغلاق">✕</button>
-      </div>
-      <div class="conv-list" id="conv-list"></div>
-    </div>
+<main id="app">
+ <div class="toolbar">
+  <select id="agent"><option value="general">🤖 المساعد العام</option><option value="marketer">📢 مدير التسويق</option><option value="researcher">🔎 الباحث والمحلل</option><option value="writer">✍️ الكاتب والمترجم</option><option value="developer">💻 المطور</option><option value="executor">⚡ مخطط المهام</option></select>
+  <select id="model"><option value="openai/gpt-oss-120b">GPT-OSS 120B</option><option value="qwen/qwen3.8-27b">Qwen 3.8 27B</option><option value="llama-3.3-70b-versatile">Llama 3.3 70B</option></select>
+  <button class="secondary" onclick="newChat()">محادثة جديدة</button>
+  <button class="secondary" onclick="makeImage()">🎨 صورة</button>
+ </div>
+ <div id="chat"></div>
+ <div id="status">جاهز — اختر الوكيل واكتب رسالتك.</div>
+ <div class="composer">
+  <textarea id="prompt" placeholder="اكتب سؤالك أو المهمة هنا..."></textarea>
+  <div class="actions">
+   <button onclick="sendMessage()">إرسال</button>
+   <button class="secondary" onclick="document.getElementById('file').click()">إرفاق PDF/TXT/MD</button>
+   <input id="file" type="file" accept=".pdf,.txt,.md" hidden onchange="readFile(event)">
+   <button class="secondary" onclick="voiceInput()">🎙️ صوت</button>
+   <label class="hint"><input id="search" type="checkbox"> بحث ويب (يتطلب Tavily)</label>
+   <span id="fileStatus" class="hint"></span>
   </div>
+ </div>
+</main>
 
-  <!-- الوكلاء -->
-  <div class="sheet" id="sheet-agents" hidden>
-    <div class="sheet-backdrop" data-close-agents></div>
-    <div class="sheet-panel">
-      <div class="sheet-head">
-        <h3>الوكلاء</h3>
-        <button class="icon-btn" type="button" data-close-agents aria-label="إغلاق">✕</button>
-      </div>
-      <p class="sheet-note">اختار وكيل يبدأ محادثة ببرومبته، أو كلّم صاحبي مباشرة.</p>
-      <div class="conv-list" id="agent-list"></div>
-    </div>
-  </div>
+<script>
+const SUPABASE_URL = "https://byxkabdernporeuhreok.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_WsIYQ0tvkbUiSexx9O_K9w_WbRn65J-";
+const EDGE_FUNCTION_URL = SUPABASE_URL + "/functions/v1/ai-brain";
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-  <nav class="bottom-nav" id="bottom-nav" hidden>
-    <button class="nav-btn is-active" type="button" data-screen="chat"><span>محادثة</span></button>
-    <button class="nav-btn" type="button" data-screen="memory"><span>ذاكرة</span></button>
-    <button class="nav-btn" type="button" data-screen="files"><span>ملفات</span></button>
-    <button class="nav-btn" type="button" data-screen="settings"><span>إعدادات</span></button>
-  </nav>
+// الدخول بضغطة واحدة: لو اللينك جاي بتوكن من دالة magic
+(async function () {
+  const h = location.hash || "";
+  if (h.indexOf("access_token=") >= 0) {
+    const p = new URLSearchParams(h.slice(1));
+    const at = p.get("access_token"), rt = p.get("refresh_token");
+    if (at && rt) {
+      try { await sb.auth.setSession({ access_token: at, refresh_token: rt }); } catch (e) {}
+      history.replaceState(null, "", location.pathname);
+      location.reload();
+    }
+  }
+})();
+let conversationId = crypto.randomUUID();
+let fileText = "";
+let busy = false;
 
-  <div class="toast" id="toast" hidden></div>
-</div>
+const $ = id => document.getElementById(id);
+function status(message){ $("status").textContent = message; }
+function authStatus(message){ $("authStatus").textContent = message; }
 
-<script src="vendor/supabase.js?v=11"></script>
-<script src="config.js?v=11"></script>
-<script src="app.js?v=11"></script>
+async function restoreSession(){
+ const {data:{session}} = await sb.auth.getSession();
+ if(session) showApp(session.user);
+}
+function showApp(user){
+ $("auth").style.display="none"; $("app").style.display="flex"; $("accountBar").style.display="flex";
+ $("userEmail").textContent=user.email || "حسابك";
+}
+async function signUp(){
+ const email=$("email").value.trim(), password=$("password").value;
+ if(!email || password.length<8){authStatus("أدخل بريدًا صحيحًا وكلمة مرور من 8 أحرف على الأقل.");return;}
+ authStatus("جارٍ إنشاء الحساب...");
+ const {error}=await sb.auth.signUp({email,password});
+ authStatus(error ? error.message : "تم إرسال طلب التسجيل. افحص بريدك لتأكيد الحساب إذا طُلب ذلك، ثم سجّل الدخول.");
+}
+async function signIn(){
+ const email=$("email").value.trim(), password=$("password").value;
+ authStatus("جارٍ تسجيل الدخول...");
+ const {data,error}=await sb.auth.signInWithPassword({email,password});
+ if(error){authStatus(error.message);return;}
+ showApp(data.user); await loadHistory();
+}
+async function signOut(){await sb.auth.signOut();location.reload();}
+sb.auth.onAuthStateChange((_event,session)=>{if(session)showApp(session.user);});
+
+function addBubble(role,text){
+ const div=document.createElement("div"); div.className="msg "+role;
+ // textContent يمنع إدخال HTML غير موثوق داخل الصفحة.
+ div.textContent=text;
+ $("chat").appendChild(div); $("chat").scrollTop=$("chat").scrollHeight;
+ return div;
+}
+async function loadHistory(){
+ const {data,error}=await sb.from("chat_log").select("role,content,conversation_id")
+  .eq("conversation_id",conversationId).order("created_at",{ascending:true}).limit(50);
+ if(error){status("تعذر تحميل سجل المحادثة: "+error.message);return;}
+ $("chat").innerHTML="";
+ (data||[]).forEach(m=>addBubble(m.role==="user"?"user":"assistant",m.content));
+}
+async function saveMessage(role,content){
+ const {data:{user}}=await sb.auth.getUser();
+ if(!user) throw new Error("انتهت جلسة الدخول. سجّل الدخول مرة أخرى.");
+ const {error}=await sb.from("chat_log").insert({
+  user_id:user.id,conversation_id:conversationId,agent_role:$("agent").value,role,content
+ });
+ if(error) throw error;
+}
+async function sendMessage(){
+ if(busy)return;
+ const message=$("prompt").value.trim(); if(!message)return;
+ const {data:{session}}=await sb.auth.getSession();
+ if(!session){status("سجّل الدخول أولًا.");return;}
+ if(message.length>12000){status("الرسالة طويلة جدًا؛ اختصرها.");return;}
+ if($("agent").value==="executor" && !confirm("هذا الوكيل يضع خطة فقط ولا ينفذ إجراءً خارجيًا. هل تريد إرسال المهمة؟"))return;
+ busy=true; $("prompt").value=""; $("prompt").disabled=true;
+ addBubble("user",message); const pending=addBubble("assistant","جاري التفكير...");
+ status("جارٍ الاتصال بمزود الذكاء الاصطناعي...");
+ try{
+  await saveMessage("user",message);
+  const {data:historyData}=await sb.from("chat_log").select("role,content")
+   .eq("conversation_id",conversationId).order("created_at",{ascending:true}).limit(10);
+  const history=(historyData||[]).slice(0,-1).map(m=>({role:m.role,content:m.content}));
+  const response=await fetch(EDGE_FUNCTION_URL,{
+   method:"POST",
+   headers:{"Content-Type":"application/json","Authorization":"Bearer "+session.access_token,"apikey":SUPABASE_ANON_KEY},
+   body:JSON.stringify({message,history,agent:$("agent").value,model:$("model").value,useSearch:$("search").checked,fileText})
+  });
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.details || data.error || ("خطأ HTTP "+response.status));
+  if(typeof data.reply!=="string")throw new Error("لم يصل رد مفهوم من السيرفر.");
+  pending.textContent=data.reply;
+  const sp=document.createElement("button");sp.className="secondary";sp.style.marginTop="8px";sp.textContent="🔊 اسمع";
+  sp.onclick=function(){speak(data.reply,sp);};
+  pending.appendChild(sp);
+  await saveMessage("assistant",data.reply);
+  fileText="";$("fileStatus").textContent="";
+  status("اكتملت الإجابة.");
+ }catch(err){pending.textContent="تعذر إكمال الطلب: "+err.message;status("حدث خطأ. راجع الإعدادات والاتصال.");}
+ finally{busy=false;$("prompt").disabled=false;$("prompt").focus();}
+}
+
+let auxConvId=null;
+async function auxConversation(){
+ if(auxConvId) return auxConvId;
+ try{
+  const r=await sb.from("conversations").select("id").order("updated_at",{ascending:false}).limit(1);
+  if(r.data && r.data.length){auxConvId=r.data[0].id;return auxConvId;}
+  const {data:{user}}=await sb.auth.getUser();
+  const ins=await sb.from("conversations").insert({user_id:user.id,title:"محادثة جديدة"}).select("id").single();
+  if(ins.data) auxConvId=ins.data.id;
+ }catch(e){}
+ return auxConvId;
+}
+
+async function callChat(payload){
+ const {data:{session}}=await sb.auth.getSession();
+ if(!session) throw new Error("سجّل الدخول أولًا.");
+ if(!payload.conversation_id){ const cid=await auxConversation(); if(cid) payload.conversation_id=cid; }
+ const r=await fetch(SUPABASE_URL+"/functions/v1/chat",{
+  method:"POST",
+  headers:{"Content-Type":"application/json","apikey":SUPABASE_ANON_KEY,"Authorization":"Bearer "+session.access_token},
+  body:JSON.stringify(payload)
+ });
+ return {ok:r.ok, data: await r.json().catch(()=>({}))};
+}
+
+let lastAudio=null;
+async function speak(text,btn){
+ try{
+  if(lastAudio && !lastAudio.paused){lastAudio.pause();lastAudio.currentTime=0;if(btn)btn.textContent="🔊 اسمع";return;}
+  if(lastAudio && lastAudio.dataset.text===text){lastAudio.play();if(btn)btn.textContent="⏸ وقّف";return;}
+  if(btn){btn.disabled=true;btn.textContent="…بجهّز الصوت";}
+  const res=await callChat({mode:"tts",voice:"Charon",text:text.slice(0,800)});
+  if(!res.ok || !res.data.audio_base64) throw new Error(res.data.error||"no_audio");
+  const a=new Audio("data:"+(res.data.mime||"audio/wav")+";base64,"+res.data.audio_base64);
+  a.dataset.text=text; lastAudio=a;
+  a.onended=function(){if(btn)btn.textContent="🔊 اسمع";};
+  await a.play();
+  if(btn){btn.textContent="⏸ وقّف";btn.disabled=false;}
+ }catch(e){
+  const synth=window.speechSynthesis;
+  if(synth){
+   const u=new SpeechSynthesisUtterance(text.slice(0,800));u.lang="ar-EG";
+   const v=(synth.getVoices()||[]).find(x=>(x.lang||"").indexOf("ar")===0);if(v)u.voice=v;
+   synth.speak(u);
+  } else { status("الصوت مش متاح دلوقتي."); }
+  if(btn){btn.textContent="🔊 اسمع";btn.disabled=false;}
+ }
+}
+
+async function makeImage(){
+ const prompt=$("prompt").value.trim();
+ if(!prompt){status("اكتب وصف الصورة الأول.");return;}
+ if(busy)return;
+ busy=true;$("prompt").value="";
+ addBubble("user","صورة: "+prompt);
+ const pending=addBubble("assistant","بجهّز الصورة…");
+ status("بترجم الوصف وبتولّد الصورة…");
+ try{
+  const res=await callChat({mode:"image",prompt:prompt,seed:Math.floor(Math.random()*100000)});
+  const data=res.data||{};
+  if(!res.ok||(!data.image_base64&&!data.image_url)) throw new Error(data.error||(data.busy?"المولّد مشغول دلوقتي، جرّب تاني بعد دقيقة.":"فشل التوليد"));
+  pending.textContent=(data.prompt_en||prompt);
+  const img=document.createElement("img");
+  img.style.cssText="display:block;width:100%;height:auto;border-radius:12px;margin-top:8px;border:1px solid var(--line)";
+  img.src=data.image_base64?("data:"+(data.mime||"image/jpeg")+";base64,"+data.image_base64):data.image_url;
+  pending.appendChild(img);
+  status("خلصت الصورة.");
+ }catch(err){pending.textContent="تعذر توليد الصورة: "+err.message;}
+ finally{busy=false;}
+}
+
+function newChat(){conversationId=crypto.randomUUID();$("chat").innerHTML="";status("بدأت محادثة جديدة.");}
+async function readFile(event){
+ const file=event.target.files[0];if(!file)return;
+ $("fileStatus").textContent="جارٍ قراءة "+file.name;
+ try{
+  if(file.size>5*1024*1024)throw new Error("الحد الأقصى للملف 5 ميجابايت.");
+  if(file.type==="application/pdf" || file.name.toLowerCase().endsWith(".pdf")){
+   const pdfjs=window.pdfjsLib;
+   if(!pdfjs)throw new Error("تعذرت مكتبة قراءة PDF.");
+   pdfjs.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+   const pdf=await pdfjs.getDocument({data:await file.arrayBuffer()}).promise;
+   let text="";
+   for(let i=1;i<=pdf.numPages;i++){const page=await pdf.getPage(i);const c=await page.getTextContent();text+=c.items.map(x=>x.str).join(" ")+"\n";}
+   fileText=text.slice(0,12000);
+  }else{fileText=(await file.text()).slice(0,12000);}
+  $("fileStatus").textContent="تم تجهيز النص: "+file.name+" (يُرسل عند الطلب التالي)";
+ }catch(err){fileText="";$("fileStatus").textContent=err.message;}
+ event.target.value="";
+}
+function voiceInput(){
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){alert("الإدخال الصوتي غير مدعوم في هذا المتصفح.");return;}
+ const rec=new SR();rec.lang="ar-EG";rec.onresult=e=>{$("prompt").value=e.results[0][0].transcript;};rec.start();
+}
+$("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendMessage();}});
+restoreSession();
+</script>
 </body>
 </html>
