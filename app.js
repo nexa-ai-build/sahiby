@@ -151,7 +151,7 @@
       return;
     }
     state.messages.forEach(function (m) {
-      box.appendChild(bubbleFor(m.role, m.content, false));
+      box.appendChild(bubbleFor(m.role, m.content, false).row);
     });
     scrollBottom();
   }
@@ -339,7 +339,10 @@
     if (code === "unauthorized") return "الجلسة انتهت. سجّل الدخول تاني.";
     if (code === "bad_key") return "المفتاح مرفوض من جوجل. اتأكد منه في الإعدادات.";
     if (code === "quota") return "المفتاح وصل حده اليومي. جرّب تاني بعدين أو استخدم مفتاح تاني.";
-    if (j && j.detail) return String(j.detail).slice(0, 220);
+    if (j && j.detail) {
+      if (window.console) console.warn("chat error detail:", j.detail);
+      return "الموديل مش متاح دلوقتي. جرّب تاني بعد لحظة.";
+    }
     return "تعذر الوصول للموديل.";
   }
 
