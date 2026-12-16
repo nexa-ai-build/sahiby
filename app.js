@@ -976,6 +976,7 @@
     if (!state.user) return;
     $("bottom-nav").hidden = false;
     showScreen("chat");
+    autoGrow();
     var prof = await sb.from("profiles").select("display_name").eq("id", state.user.id).maybeSingle();
     state.displayName = prof.data && prof.data.display_name ? prof.data.display_name : "";
     await Promise.all([loadSettings(), loadConversations()]);
