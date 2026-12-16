@@ -282,7 +282,16 @@ async function readFile(event){
    for(let i=1;i<=pdf.numPages;i++){const page=await pdf.getPage(i);const c=await page.getTextContent();text+=c.items.map(x=>x.str).join(" ")+"\n";}
    fileText=text.slice(0,12000);
   }else{fileText=(await file.text()).slice(0,12000);}
-  $("fileStatus").textContent="تم تجهيز النص: "+file.name+" (يُرسل عند الطلب التالي)";
+  let upMsg="";
+  try{
+   const s=await sb.auth.getSession();
+   const uid=s.data.session.user.id;
+   const safe=file.name.replace(/[^\w.\-]+/g,"_");
+   const path=uid+"/"+Date.now()+"-"+safe;
+   const up=await sb.storage.from("assistant_files").upload(path,file,{upsert:false,contentType:file.type||"application/octet-stream"});
+   if(!up.error) upMsg=" — مرفوع على حسابك";
+  }catch(e){}
+  $("fileStatus").textContent="تم تجهيز النص: "+file.name+upMsg+" (يُرسل مع الطلب التالي)";
  }catch(err){fileText="";$("fileStatus").textContent=err.message;}
  event.target.value="";
 }
