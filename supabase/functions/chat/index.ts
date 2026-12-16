@@ -10,6 +10,8 @@ const CORS = {
 };
 
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
+const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
+const GROQ_MODELS = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "openai/gpt-oss-20b"];
 const PREFERRED = [
   "gemini-3.8-flash",
   "gemini-3.5-flash",
@@ -83,7 +85,7 @@ async function generate(
           systemInstruction: { parts: [{ text: sys }] },
           generationConfig: { temperature, maxOutputTokens: maxTokens },
         }),
-        signal: AbortSignal.timeout(55000),
+        signal: AbortSignal.timeout(20000),
       },
     );
     if (!res.ok) return { err: `${model}: ${res.status} ${(await res.text()).slice(0, 200)}` };
@@ -91,6 +93,28 @@ async function generate(
     return { text: firstText(data) };
   } catch (e) {
     return { err: `${model}: ${String(e).slice(0, 120)}` };
+  }
+}
+
+async function groqChat(
+  key: string,
+  model: string,
+  messages: { role: string; content: string }[],
+  temperature: number,
+  maxTokens: number,
+): Promise<{ text?: string; err?: string }> {
+  try {
+    const res = await fetch(GROQ_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+      body: JSON.stringify({ model, messages, temperature, max_tokens: maxTokens }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!res.ok) return { err: `groq/${model}: ${res.status} ${(await res.text()).slice(0, 200)}` };
+    const data = await res.json();
+    return { text: String(data?.choices?.[0]?.message?.content ?? "") };
+  } catch (e) {
+    return { err: `groq/${model}: ${String(e).slice(0, 120)}` };
   }
 }
 
@@ -115,7 +139,7 @@ Deno.serve(async (req) => {
 
     const { data: settings } = await sb
       .from("user_settings")
-      .select("gemini_key, model")
+      .select("gemini_key, groq_key, model")
       .eq("user_id", user.id)
       .maybeSingle();
 
@@ -140,6 +164,24 @@ Deno.serve(async (req) => {
 
     const { data: profile } = await sb.from("profiles").select("display_name").eq("id", user.id).maybeSingle();
     const name = profile?.display_name ?? "";
+
+    const { data: conv } = await sb
+      .from("conversations")
+      .select("agent_id, title")
+      .eq("id", conversationId)
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    let agentPrompt = "";
+    if (conv?.agent_id) {
+      const { data: agent } = await sb
+        .from("agents")
+        .select("name, system_prompt")
+        .eq("id", conv.agent_id)
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (agent?.system_prompt) agentPrompt = `أنت الآن في دور «${agent.name}».\n${agent.system_prompt}`;
+    }
 
     // ---------- استخراج الذاكرة ----------
     if (mode === "extract") {
@@ -220,7 +262,8 @@ Deno.serve(async (req) => {
       .order("created_at", { ascending: false })
       .limit(30);
 
-    const sys = systemPrompt(name, (memRows ?? []).map((m: any) => String(m.fact)));
+    const sysBase = systemPrompt(name, (memRows ?? []).map((m: any) => String(m.fact)));
+    const sys = agentPrompt ? `${sysBase}\n\n${agentPrompt}` : sysBase;
 
     const available = await listModels(key);
     const candidates: string[] = [];
@@ -229,21 +272,49 @@ Deno.serve(async (req) => {
     if (available.length) candidates.push(chooseModel(available));
     for (const m of PREFERRED) if (!candidates.includes(m)) candidates.push(m);
 
+    const groqKey = (settings?.groq_key ?? "").trim();
     const errors: string[] = [];
     let text = "";
-    for (const model of candidates) {
+    let used = "";
+
+    console.log("[chat] start", JSON.stringify({ uid: user.id, conv: conversationId, hist: (history ?? []).length, mems: (memRows ?? []).length, cands: candidates.slice(0, 4) }));
+    const t0 = Date.now();
+
+    // 1) جوجل
+    for (const model of candidates.slice(0, 3)) {
       const out = await generate(key, model, contents, sys, 0.85, 2048);
-      if (out.text) { text = out.text; break; }
+      console.log("[chat] model", model, "ms", Date.now() - t0, out.text ? "ok" : (out.err ?? "").slice(0, 160));
+      if (out.text && out.text.trim()) { text = out.text; used = `google/${model}`; break; }
       errors.push(out.err ?? model);
-      if (/429|quota|RESOURCE_EXHAUSTED|40[13]|API key|permission/i.test(out.err ?? "")) break;
+      if (/40[13]|API key|permission/i.test(out.err ?? "")) break;
     }
 
+    // 2) Groq كبديل تلقائي
+    if (!text.trim() && groqKey) {
+      const msgs = [
+        { role: "system", content: sys },
+        ...contents.map((c: any) => ({
+          role: c.role === "model" ? "assistant" : "user",
+          content: (c.parts ?? []).map((x: any) => x.text ?? "").join("\n"),
+        })),
+      ];
+      for (const gm of GROQ_MODELS) {
+        const out = await groqChat(groqKey, gm, msgs, 0.85, 2048);
+        if (out.text && out.text.trim()) { text = out.text; used = `groq/${gm}`; break; }
+        errors.push(out.err ?? gm);
+        if (/401|403|invalid api key/i.test(out.err ?? "")) break;
+      }
+    }
+
+    console.log("[chat] done", used, "ms", Date.now() - t0, "len", text.length);
+
+    // 3) رد عربي واضح للمستخدم بدل رسالة تقنية
     if (!text.trim()) {
-      const joined = errors.join(" | ");
-      const code = /429|quota|RESOURCE_EXHAUSTED/i.test(joined) ? "quota"
-        : /40[13]|API key|permission/i.test(joined) ? "bad_key"
-        : "model_error";
-      return json({ error: code, detail: joined.slice(0, 600) }, 502);
+      const quota = /429|quota|RESOURCE_EXHAUSTED|rate limit/i.test(errors.join(" "));
+      text = quota
+        ? "الخدمة مشغولة دلوقتي (الحصة اليومية خلصت على المزودين المتاحين). جرّب تاني بعد شوية، أو ضيف مفتاح Groq من الإعدادات كبديل."
+        : "مش قادر أوصل للموديل دلوقتي. اتأكد من المفاتيح في الإعدادات وجرّب تاني.";
+      used = "fallback";
     }
 
     await sb.from("messages").insert({
@@ -255,7 +326,12 @@ Deno.serve(async (req) => {
     await sb.from("conversations").update({ updated_at: new Date().toISOString() }).eq("id", conversationId);
 
     return new Response(text, {
-      headers: { ...CORS, "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+      headers: {
+        ...CORS,
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Sahabi-Provider": used,
+      },
     });
   } catch (err) {
     return json({ error: "server_error", detail: String(err).slice(0, 300) }, 500);
