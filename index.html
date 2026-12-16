@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070707">
+<title>صاحبي — مساعدك الشخصي</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+
+  <!-- ============ 1. الدخول / حساب جديد ============ -->
+  <section class="screen screen-auth" id="screen-auth" hidden>
+    <div class="auth-wrap">
+      <div class="brand">
+        <div class="brand-mark">ص</div>
+        <h1 class="brand-name">صاحبي</h1>
+        <p class="brand-tag">مساعدك الشخصي: يحاورك، يتذكرك، ويساعدك في شغلك</p>
+      </div>
+
+      <div class="card auth-card">
+        <div class="tabs" role="tablist">
+          <button class="tab is-active" type="button" data-auth-tab="login">دخول</button>
+          <button class="tab" type="button" data-auth-tab="signup">حساب جديد</button>
+        </div>
+
+        <form id="form-auth" novalidate>
+          <label class="field">
+            <span class="field-label">البريد الإلكتروني</span>
+            <input id="auth-email" type="email" dir="ltr" inputmode="email" autocomplete="email" placeholder="name@example.com" required>
+          </label>
+          <label class="field">
+            <span class="field-label">كلمة المرور</span>
+            <input id="auth-password" type="password" dir="ltr" autocomplete="current-password" minlength="6" placeholder="6 أحرف على الأقل" required>
+          </label>
+          <button class="btn btn-gold" id="btn-auth-submit" type="submit">دخول</button>
+          <p class="hint" id="auth-hint"></p>
+        </form>
+      </div>
+
+      <p class="auth-foot">بياناتك محفوظة في حسابك، ومفتاح الذكاء الاصطناعي بتاعك مش بيتحفظ في الصفحة.</p>
+    </div>
+  </section>
+
+  <!-- ============ 2. المحادثة ============ -->
+  <section class="screen screen-chat" id="screen-chat" hidden>
+    <header class="topbar">
+      <button class="icon-btn" id="btn-conversations" type="button" aria-label="المحادثات السابقة">☰</button>
+      <div class="topbar-title">
+        <span class="topbar-name">صاحبي</span>
+        <span class="topbar-sub" id="chat-sub">جاهز</span>
+      </div>
+      <button class="icon-btn" id="btn-new-chat" type="button" aria-label="محادثة جديدة">＋</button>
+    </header>
+
+    <div class="messages" id="messages"></div>
+
+    <form class="composer" id="composer">
+      <textarea id="input" rows="1" placeholder="اكتب رسالتك…" enterkeyhint="send" autocomplete="off"></textarea>
+      <button class="send-btn" id="btn-send" type="submit" aria-label="إرسال">↑</button>
+    </form>
+  </section>
+
+  <!-- ============ 3. الذاكرة ============ -->
+  <section class="screen screen-page" id="screen-memory" hidden>
+    <header class="page-head">
+      <h2>الذاكرة</h2>
+      <p class="page-sub">حقائق بيعرفها صاحبي عنك وبيستخدمها في أي محادثة جديدة.</p>
+    </header>
+    <form class="card mem-add" id="form-memory">
+      <input id="memory-input" type="text" placeholder="أضف معلومة تحب صاحبي يفتكرها…" maxlength="300">
+      <button class="btn btn-gold btn-sm" type="submit">حفظ</button>
+    </form>
+    <div class="mem-list" id="mem-list"></div>
+  </section>
+
+  <!-- ============ 4. الإعدادات ============ -->
+  <section class="screen screen-page" id="screen-settings" hidden>
+    <header class="page-head">
+      <h2>الإعدادات</h2>
+      <p class="page-sub">حسابك ومفتاح الموديل.</p>
+    </header>
+
+    <div class="card">
+      <div class="row">
+        <span class="row-label">الحساب</span>
+        <span class="row-value" id="settings-email" dir="ltr">—</span>
+      </div>
+      <label class="field">
+        <span class="field-label">الاسم اللي يناديك بيه صاحبي</span>
+        <input id="settings-name" type="text" maxlength="40" placeholder="مثال: محمد">
+      </label>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">مفتاح Gemini</h3>
+      <p class="card-note">المفتاح بيتخزن على السيرفر في حسابك، ومش بيظهر في كود الصفحة ولا بيتحفظ في المتصفح.</p>
+      <label class="field">
+        <span class="field-label">المفتاح</span>
+        <input id="settings-key" type="password" dir="ltr" autocomplete="off" placeholder="AIza…">
+      </label>
+      <div class="row">
+        <span class="row-label">حالة المفتاح</span>
+        <span class="row-value" id="settings-key-state">غير مضاف</span>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-gold" id="btn-save-key" type="button">حفظ المفتاح</button>
+        <button class="btn btn-ghost" id="btn-check-models" type="button">فحص الموديلات</button>
+      </div>
+      <div class="row">
+        <span class="row-label">الموديل المستخدم</span>
+        <span class="row-value" id="settings-model" dir="ltr">—</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <button class="btn btn-ghost" id="btn-save-name" type="button">حفظ الاسم</button>
+      <button class="btn btn-danger" id="btn-logout" type="button">خروج</button>
+    </div>
+
+    <p class="build-note">المرحلة الأولى — نسخة تجريبية</p>
+  </section>
+
+  <!-- المحادثات السابقة (لوحة منزلقة) -->
+  <div class="sheet" id="sheet-conversations" hidden>
+    <div class="sheet-backdrop" data-close-sheet></div>
+    <div class="sheet-panel">
+      <div class="sheet-head">
+        <h3>المحادثات</h3>
+        <button class="icon-btn" type="button" data-close-sheet aria-label="إغلاق">✕</button>
+      </div>
+      <div class="conv-list" id="conv-list"></div>
+    </div>
+  </div>
+
+  <nav class="bottom-nav" id="bottom-nav" hidden>
+    <button class="nav-btn is-active" type="button" data-screen="chat"><span>محادثة</span></button>
+    <button class="nav-btn" type="button" data-screen="memory"><span>ذاكرة</span></button>
+    <button class="nav-btn" type="button" data-screen="settings"><span>إعدادات</span></button>
+  </nav>
+
+  <div class="toast" id="toast" hidden></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

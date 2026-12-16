@@ -1,0 +1,562 @@
+/* صاحبي — منطق الواجهة (المرحلة الأولى) */
+(function () {
+  "use strict";
+
+  var CFG = window.SANAD_CONFIG || {};
+  var sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
+  });
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  var state = {
+    user: null,
+    booted: false,
+    conversations: [],
+    conversationId: null,
+    messages: [],
+    memories: [],
+    settings: null,
+    sending: false,
+    authMode: "login"
+  };
+
+  /* ---------------- helpers ---------------- */
+  var toastTimer = null;
+  function toast(msg) {
+    var t = $("toast");
+    t.textContent = msg;
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.hidden = true; }, 3600);
+  }
+
+  function authHint(msg, ok) {
+    var h = $("auth-hint");
+    h.textContent = msg || "";
+    h.classList.toggle("is-ok", !!ok);
+  }
+
+  function authErrorText(err) {
+    var m = (err && err.message ? err.message : String(err || "")).toLowerCase();
+    if (m.indexOf("invalid login") >= 0) return "البريد أو كلمة المرور غير صحيحة.";
+    if (m.indexOf("email not confirmed") >= 0) return "الحساب محتاج تأكيد البريد. راجع بريدك.";
+    if (m.indexOf("already registered") >= 0 || m.indexOf("user already") >= 0) return "البريد مسجّل بالفعل. جرّب الدخول.";
+    if (m.indexOf("password") >= 0) return "كلمة المرور ضعيفة: 6 أحرف على الأقل.";
+    if (m.indexOf("rate limit") >= 0) return "محاولات كثيرة. استنى شوية وجرّب تاني.";
+    if (m.indexOf("failed to fetch") >= 0) return "مش قادر أوصل للسيرفر. اتأكد من الاتصال.";
+    return err && err.message ? err.message : "حصل خطأ غير متوقع.";
+  }
+
+  function scrollBottom() {
+    var box = $("messages");
+    box.scrollTop = box.scrollHeight;
+  }
+
+  /* ---------------- screens ---------------- */
+  function showScreen(name) {
+    ["auth", "chat", "memory", "settings"].forEach(function (key) {
+      $("screen-" + key).hidden = key !== name;
+    });
+    $("bottom-nav").hidden = !state.user;
+    Array.prototype.forEach.call(document.querySelectorAll(".nav-btn"), function (b) {
+      b.classList.toggle("is-active", b.dataset.screen === name);
+    });
+    if (name === "chat") scrollBottom();
+  }
+
+  /* ---------------- auth ---------------- */
+  function setAuthMode(mode) {
+    state.authMode = mode;
+    Array.prototype.forEach.call(document.querySelectorAll("[data-auth-tab]"), function (b) {
+      b.classList.toggle("is-active", b.dataset.authTab === mode);
+    });
+    $("btn-auth-submit").textContent = mode === "signup" ? "إنشاء حساب" : "دخول";
+    $("auth-password").autocomplete = mode === "signup" ? "new-password" : "current-password";
+    authHint("");
+  }
+
+  function setAuthBusy(busy) {
+    $("btn-auth-submit").disabled = busy;
+    $("btn-auth-submit").textContent = busy ? "لحظة…" : (state.authMode === "signup" ? "إنشاء حساب" : "دخول");
+  }
+
+  async function submitAuth(e) {
+    e.preventDefault();
+    var email = $("auth-email").value.trim();
+    var password = $("auth-password").value;
+    if (!email || email.indexOf("@") < 0) return authHint("اكتب بريد إلكتروني صحيح.");
+    if (!password || password.length < 6) return authHint("كلمة المرور 6 أحرف على الأقل.");
+    setAuthBusy(true);
+    authHint("");
+    try {
+      if (state.authMode === "signup") {
+        var res = await sb.auth.signUp({ email: email, password: password });
+        if (res.error) throw res.error;
+        if (!res.data.session) {
+          authHint("تم إنشاء الحساب. راجع بريدك لتأكيد الحساب ثم سجّل الدخول.", true);
+        }
+      } else {
+        var login = await sb.auth.signInWithPassword({ email: email, password: password });
+        if (login.error) throw login.error;
+      }
+    } catch (err) {
+      authHint(authErrorText(err));
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function logout() {
+    await sb.auth.signOut();
+  }
+
+  /* ---------------- data ---------------- */
+  async function loadSettings() {
+    var res = await sb.from("user_settings").select("user_id,gemini_key,model").eq("user_id", state.user.id).maybeSingle();
+    state.settings = res.data || null;
+    renderSettings();
+  }
+
+  async function loadConversations() {
+    var res = await sb.from("conversations").select("id,title,updated_at").order("updated_at", { ascending: false }).limit(50);
+    state.conversations = res.data || [];
+    renderConversations();
+  }
+
+  async function loadMessages(id) {
+    var res = await sb.from("messages").select("id,role,content,created_at").eq("conversation_id", id).order("created_at", { ascending: true });
+    state.messages = res.data || [];
+    renderMessages();
+  }
+
+  async function loadMemories() {
+    var res = await sb.from("memories").select("id,fact,created_at").order("created_at", { ascending: false }).limit(100);
+    state.memories = res.data || [];
+    renderMemories();
+  }
+
+  /* ---------------- render: chat ---------------- */
+  function renderMessages() {
+    var box = $("messages");
+    box.innerHTML = "";
+    if (!state.messages.length) {
+      var empty = document.createElement("div");
+      empty.className = "empty-state";
+      empty.innerHTML =
+        '<div class="empty-mark">ص</div>' +
+        "<h3>أهلاً" + (state.displayName ? " " + state.displayName : "") + "</h3>" +
+        "<p>اكتب أول رسالة، وصاحبي يرد عليك ويحفظ اللي يلزم في الذاكرة.</p>";
+      box.appendChild(empty);
+      return;
+    }
+    state.messages.forEach(function (m) {
+      box.appendChild(bubbleFor(m.role, m.content, false));
+    });
+    scrollBottom();
+  }
+
+  function bubbleFor(role, text, opts) {
+    opts = opts || {};
+    var row = document.createElement("div");
+    row.className = "msg " + (role === "user" ? "msg-user" : "msg-assistant");
+    var bubble = document.createElement("div");
+    bubble.className = "bubble" + (opts.error ? " is-error" : "");
+    if (opts.typing) {
+      bubble.innerHTML = '<span class="typing"><i></i><i></i><i></i></span>';
+    } else {
+      bubble.textContent = text;
+    }
+    row.appendChild(bubble);
+    return { row: row, bubble: bubble };
+  }
+
+  function appendBubble(role, text, opts) {
+    var box = $("messages");
+    var empty = box.querySelector(".empty-state");
+    if (empty) box.removeChild(empty);
+    var made = bubbleFor(role, text, opts);
+    box.appendChild(made.row);
+    scrollBottom();
+    return made.bubble;
+  }
+
+  function renderConversations() {
+    var list = $("conv-list");
+    list.innerHTML = "";
+    if (!state.conversations.length) {
+      var p = document.createElement("p");
+      p.className = "mem-empty";
+      p.textContent = "مفيش محادثات لسه.";
+      list.appendChild(p);
+      return;
+    }
+    state.conversations.forEach(function (c) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "conv-item" + (c.id === state.conversationId ? " is-active" : "");
+      var when = c.updated_at ? new Date(c.updated_at).toLocaleString("ar-EG", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+      var title = document.createElement("span");
+      title.textContent = c.title || "محادثة";
+      var small = document.createElement("small");
+      small.textContent = when;
+      btn.appendChild(title);
+      btn.appendChild(small);
+      btn.addEventListener("click", function () {
+        openConversation(c.id);
+        $("sheet-conversations").hidden = true;
+      });
+      list.appendChild(btn);
+    });
+  }
+
+  async function openConversation(id) {
+    state.conversationId = id;
+    await loadMessages(id);
+    renderConversations();
+    $("chat-sub").textContent = "محادثة محفوظة";
+  }
+
+  async function newConversation() {
+    var res = await sb.from("conversations").insert({ user_id: state.user.id, title: "محادثة جديدة" }).select("id,title,updated_at").single();
+    if (res.error) { toast("تعذر إنشاء محادثة: " + res.error.message); return null; }
+    state.conversations.unshift(res.data);
+    state.conversationId = res.data.id;
+    state.messages = [];
+    renderMessages();
+    renderConversations();
+    $("chat-sub").textContent = "جاهز";
+    return res.data.id;
+  }
+
+  /* ---------------- send + stream ---------------- */
+  async function sendMessage(e) {
+    if (e) e.preventDefault();
+    var input = $("input");
+    var text = input.value.trim();
+    if (!text || state.sending) return;
+
+    if (!state.settings || !state.settings.gemini_key) {
+      toast("أضف مفتاح Gemini من الإعدادات الأول.");
+      showScreen("settings");
+      return;
+    }
+
+    if (!state.conversationId) {
+      var made = await newConversation();
+      if (!made) return;
+    }
+
+    input.value = "";
+    autoGrow();
+    state.sending = true;
+    $("btn-send").disabled = true;
+    $("chat-sub").textContent = "بيكتب…";
+
+    var userMsg = { role: "user", content: text, created_at: new Date().toISOString() };
+    state.messages.push(userMsg);
+    appendBubble("user", text);
+
+    var ins = await sb.from("messages").insert({
+      conversation_id: state.conversationId,
+      user_id: state.user.id,
+      role: "user",
+      content: text
+    });
+    if (ins.error) toast("الرسالة لم تُحفظ: " + ins.error.message);
+
+    if (state.messages.filter(function (m) { return m.role === "user"; }).length === 1) {
+      var title = text.length > 60 ? text.slice(0, 60) + "…" : text;
+      await sb.from("conversations").update({ title: title, updated_at: new Date().toISOString() }).eq("id", state.conversationId);
+      var conv = state.conversations.find(function (c) { return c.id === state.conversationId; });
+      if (conv) conv.title = title;
+      renderConversations();
+    }
+
+    var bubble = appendBubble("assistant", "", { typing: true });
+    var full = "";
+
+    try {
+      var sessionRes = await sb.auth.getSession();
+      var token = sessionRes.data.session ? sessionRes.data.session.access_token : "";
+      var res = await fetch(CFG.SUPABASE_URL + "/functions/v1/" + (CFG.FUNCTION_NAME || "chat"), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "apikey": CFG.SUPABASE_ANON_KEY,
+          "Authorization": "Bearer " + token
+        },
+        body: JSON.stringify({ mode: "chat", conversation_id: state.conversationId, message: text })
+      });
+
+      if (!res.ok) {
+        var msg = "تعذر الوصول للموديل.";
+        try {
+          var errJson = await res.json();
+          msg = friendlyError(errJson);
+        } catch (_) { /* keep default */ }
+        bubble.classList.add("is-error");
+        bubble.textContent = msg;
+        state.messages.push({ role: "assistant", content: msg, created_at: new Date().toISOString() });
+        toast("الرد فشل. " + msg);
+        return;
+      }
+
+      var reader = res.body.getReader();
+      var decoder = new TextDecoder();
+      var first = true;
+      while (true) {
+        var chunk = await reader.read();
+        if (chunk.done) break;
+        var piece = decoder.decode(chunk.value, { stream: true });
+        if (!piece) continue;
+        if (first) { bubble.innerHTML = ""; first = false; }
+        full += piece;
+        bubble.textContent = full;
+        scrollBottom();
+      }
+      if (!full.trim()) {
+        bubble.classList.add("is-error");
+        bubble.textContent = "الموديل رجّع رد فاضي.";
+        return;
+      }
+      state.messages.push({ role: "assistant", content: full, created_at: new Date().toISOString() });
+      extractMemory();
+    } catch (err) {
+      bubble.classList.add("is-error");
+      bubble.textContent = "انقطع الاتصال: " + (err && err.message ? err.message : "خطأ");
+    } finally {
+      state.sending = false;
+      $("btn-send").disabled = false;
+      $("chat-sub").textContent = "جاهز";
+      loadConversations();
+    }
+  }
+
+  function friendlyError(j) {
+    var code = j && (j.error || j.code);
+    if (code === "no_key") return "مفيش مفتاح Gemini محفوظ. أضفه من الإعدادات.";
+    if (code === "unauthorized") return "الجلسة انتهت. سجّل الدخول تاني.";
+    if (code === "bad_key") return "المفتاح مرفوض من جوجل. اتأكد منه في الإعدادات.";
+    if (code === "quota") return "المفتاح وصل حده اليومي. جرّب تاني بعدين أو استخدم مفتاح تاني.";
+    if (j && j.detail) return String(j.detail).slice(0, 220);
+    return "تعذر الوصول للموديل.";
+  }
+
+  async function extractMemory() {
+    try {
+      var sessionRes = await sb.auth.getSession();
+      var token = sessionRes.data.session ? sessionRes.data.session.access_token : "";
+      var res = await fetch(CFG.SUPABASE_URL + "/functions/v1/" + (CFG.FUNCTION_NAME || "chat"), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "apikey": CFG.SUPABASE_ANON_KEY,
+          "Authorization": "Bearer " + token
+        },
+        body: JSON.stringify({ mode: "extract", conversation_id: state.conversationId })
+      });
+      if (!res.ok) return;
+      var data = await res.json();
+      if (data && data.saved && data.saved.length) {
+        toast("حفظت في الذاكرة: " + data.saved.length + " معلومة جديدة");
+        await loadMemories();
+      }
+    } catch (_) { /* silent: memory extraction is best effort */ }
+  }
+
+  /* ---------------- render: memory ---------------- */
+  function renderMemories() {
+    var list = $("mem-list");
+    list.innerHTML = "";
+    if (!state.memories.length) {
+      var p = document.createElement("p");
+      p.className = "mem-empty";
+      p.textContent = "الذاكرة فاضية. صاحبي بيحفظ الحقائق المهمة من المحادثات، وتقدر تضيف حاجة بنفسك.";
+      list.appendChild(p);
+      return;
+    }
+    state.memories.forEach(function (m) {
+      var item = document.createElement("div");
+      item.className = "mem-item";
+      var span = document.createElement("span");
+      span.textContent = m.fact;
+      var del = document.createElement("button");
+      del.type = "button";
+      del.className = "mem-del";
+      del.setAttribute("aria-label", "حذف");
+      del.textContent = "✕";
+      del.addEventListener("click", async function () {
+        var res = await sb.from("memories").delete().eq("id", m.id);
+        if (res.error) { toast("تعذر الحذف: " + res.error.message); return; }
+        state.memories = state.memories.filter(function (x) { return x.id !== m.id; });
+        renderMemories();
+      });
+      item.appendChild(span);
+      item.appendChild(del);
+      list.appendChild(item);
+    });
+  }
+
+  async function addMemory(e) {
+    e.preventDefault();
+    var input = $("memory-input");
+    var fact = input.value.trim();
+    if (!fact) return;
+    var res = await sb.from("memories").insert({ user_id: state.user.id, fact: fact }).select("id,fact,created_at").single();
+    if (res.error) { toast("تعذر الحفظ: " + res.error.message); return; }
+    input.value = "";
+    state.memories.unshift(res.data);
+    renderMemories();
+    toast("اتحفظت في الذاكرة");
+  }
+
+  /* ---------------- render: settings ---------------- */
+  function renderSettings() {
+    if (!state.user) return;
+    $("settings-email").textContent = state.user.email || "—";
+    var hasKey = !!(state.settings && state.settings.gemini_key);
+    $("settings-key-state").textContent = hasKey ? "محفوظ ✓" : "غير مضاف";
+    $("settings-model").textContent = (state.settings && state.settings.model) || "تلقائي";
+    $("settings-key").placeholder = hasKey ? "•••••••• (محفوظ — اكتب مفتاح جديد للتغيير)" : "AIza…";
+    $("settings-name").value = state.displayName || "";
+  }
+
+  async function saveKey() {
+    var key = $("settings-key").value.trim();
+    if (!key) { toast("الصق المفتاح الأول."); return; }
+    var res = await sb.from("user_settings").upsert({ user_id: state.user.id, gemini_key: key, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+    if (res.error) { toast("تعذر حفظ المفتاح: " + res.error.message); return; }
+    $("settings-key").value = "";
+    await loadSettings();
+    toast("اتحفظ المفتاح. بنفحص الموديلات…");
+    await checkModels();
+  }
+
+  async function saveName() {
+    var name = $("settings-name").value.trim();
+    state.displayName = name;
+    var res = await sb.from("profiles").upsert({ id: state.user.id, display_name: name }, { onConflict: "id" });
+    if (res.error) { toast("تعذر حفظ الاسم: " + res.error.message); return; }
+    toast("اتحفظ الاسم");
+    renderMessages();
+  }
+
+  async function checkModels() {
+    try {
+      var sessionRes = await sb.auth.getSession();
+      var token = sessionRes.data.session ? sessionRes.data.session.access_token : "";
+      $("settings-model").textContent = "بيفحص…";
+      var res = await fetch(CFG.SUPABASE_URL + "/functions/v1/" + (CFG.FUNCTION_NAME || "chat"), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "apikey": CFG.SUPABASE_ANON_KEY,
+          "Authorization": "Bearer " + token
+        },
+        body: JSON.stringify({ mode: "models" })
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        $("settings-model").textContent = "فشل الفحص";
+        toast(friendlyError(data));
+        return;
+      }
+      await loadSettings();
+      $("settings-model").textContent = (state.settings && state.settings.model) || "تلقائي";
+      toast("الموديل المتاح: " + ((state.settings && state.settings.model) || "غير معروف"));
+    } catch (err) {
+      $("settings-model").textContent = "فشل الفحص";
+      toast("فحص الموديلات فشل: " + (err && err.message ? err.message : "خطأ"));
+    }
+  }
+
+  /* ---------------- boot ---------------- */
+  async function enterApp() {
+    if (!state.user) return;
+    $("bottom-nav").hidden = false;
+    var prof = await sb.from("profiles").select("display_name").eq("id", state.user.id).maybeSingle();
+    state.displayName = prof.data && prof.data.display_name ? prof.data.display_name : "";
+    await Promise.all([loadSettings(), loadConversations(), loadMemories()]);
+    if (state.conversations.length) {
+      await openConversation(state.conversations[0].id);
+    } else {
+      state.conversationId = null;
+      state.messages = [];
+      renderMessages();
+    }
+    showScreen("chat");
+  }
+
+  function leaveApp() {
+    state.user = null;
+    state.settings = null;
+    state.conversations = [];
+    state.messages = [];
+    state.memories = [];
+    state.conversationId = null;
+    $("bottom-nav").hidden = true;
+    $("sheet-conversations").hidden = true;
+    showScreen("auth");
+    setAuthMode("login");
+  }
+
+  async function boot() {
+    var sessionRes = await sb.auth.getSession();
+    var session = sessionRes.data.session;
+    if (session && session.user) {
+      state.user = session.user;
+      await enterApp();
+    } else {
+      leaveApp();
+    }
+    sb.auth.onAuthStateChange(async function (event, s) {
+      var u = s ? s.user : null;
+      if (u && (!state.user || state.user.id !== u.id)) {
+        state.user = u;
+        await enterApp();
+      } else if (!u && state.user) {
+        leaveApp();
+      }
+    });
+  }
+
+  function autoGrow() {
+    var el = $("input");
+    el.style.height = "auto";
+    el.style.height = Math.min(el.scrollHeight, 120) + "px";
+  }
+
+  /* ---------------- wiring ---------------- */
+  document.addEventListener("DOMContentLoaded", function () {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-auth-tab]"), function (b) {
+      b.addEventListener("click", function () { setAuthMode(b.dataset.authTab); });
+    });
+    $("form-auth").addEventListener("submit", submitAuth);
+    $("composer").addEventListener("submit", sendMessage);
+    $("form-memory").addEventListener("submit", addMemory);
+    $("btn-save-key").addEventListener("click", saveKey);
+    $("btn-check-models").addEventListener("click", checkModels);
+    $("btn-save-name").addEventListener("click", saveName);
+    $("btn-logout").addEventListener("click", logout);
+    $("btn-new-chat").addEventListener("click", function () { newConversation(); showScreen("chat"); });
+    $("btn-conversations").addEventListener("click", function () {
+      renderConversations();
+      $("sheet-conversations").hidden = false;
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-close-sheet]"), function (el) {
+      el.addEventListener("click", function () { $("sheet-conversations").hidden = true; });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll(".nav-btn"), function (b) {
+      b.addEventListener("click", function () { showScreen(b.dataset.screen); });
+    });
+    $("input").addEventListener("input", autoGrow);
+    $("input").addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
+    boot();
+  });
+})();
