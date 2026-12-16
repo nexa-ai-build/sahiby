@@ -8,23 +8,29 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <style>
 :root{--bg:#070707;--panel:#11100d;--panel2:#19150f;--gold:#eab45f;--gold2:#ffdc9a;--text:#f8f1e3;--muted:#b7aa94;--line:#4a3820}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#21170c 0,#090909 48%,#050505 100%);color:var(--text);font-family:system-ui,Arial,sans-serif;min-height:100vh;display:flex;flex-direction:column}
+*{box-sizing:border-box}html,body{height:100%;overflow:hidden}body{margin:0;background:radial-gradient(ellipse at top,#21170c 0,#090909 48%,#050505 100%);color:var(--text);font-family:system-ui,Arial,sans-serif;min-height:100vh;display:flex;flex-direction:column}
 header{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:#090909eF}
 .brand{font-weight:800;color:var(--gold2);font-size:22px;letter-spacing:.3px}.sub{font-size:12px;color:var(--muted)}
 select,input,textarea,button{font:inherit}select,input{background:#17130e;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px}
 button{background:linear-gradient(135deg,#f1c477,#b77a2e);color:#1a1005;border:0;border-radius:11px;padding:10px 15px;font-weight:750;cursor:pointer}
 button.secondary{background:#1a1712;color:var(--gold2);border:1px solid var(--line)}button:disabled{opacity:.55;cursor:not-allowed}
 #auth{max-width:430px;width:calc(100% - 28px);margin:35px auto;padding:22px;background:var(--panel);border:1px solid var(--line);border-radius:18px}
-#auth input{width:100%;margin:7px 0}#app{display:none;width:100%;max-width:1000px;margin:auto;flex:1;min-height:0}
+#auth input{width:100%;margin:7px 0}#app{display:none;width:100%;max-width:1000px;margin:auto;flex:1;min-height:0;flex-direction:column}
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;padding:12px}.toolbar>*{font-size:13px}
-#chat{padding:12px 16px;min-height:48vh;max-height:65vh;overflow:auto}
+#chat{padding:12px 16px;flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;scroll-behavior:smooth}
 .msg{max-width:88%;padding:12px 14px;border-radius:15px;margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}
 .user{background:#6c471d;margin-left:auto;color:#fff8e9}.assistant{background:#15130f;border:1px solid var(--line);margin-right:auto}
 .composer{padding:12px 16px 18px;border-top:1px solid var(--line);background:#090909}
 #prompt{width:100%;min-height:75px;resize:vertical;background:#14110d;color:var(--text);border:1px solid var(--line);border-radius:13px;padding:12px}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px;align-items:center}.hint{color:var(--muted);font-size:12px}
 #status{color:var(--gold2);font-size:12px;padding:0 16px 10px}
-a{color:var(--gold2)}@media(max-width:600px){header{align-items:flex-start}.msg{max-width:95%}#chat{max-height:none}}
+a{color:var(--gold2)}
+html,body{scrollbar-width:thin;scrollbar-color:#4a3820 #0a0a0a}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track{background:#0a0a0a}
+::-webkit-scrollbar-thumb{background:#4a3820;border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:#6b5228}
+#prompt{scrollbar-width:thin;scrollbar-color:#4a3820 #14110d}@media(max-width:600px){header{align-items:flex-start}.msg{max-width:95%}#chat{max-height:none}}
 </style>
 </head>
 <body>
@@ -95,7 +101,7 @@ async function restoreSession(){
  if(session) showApp(session.user);
 }
 function showApp(user){
- $("auth").style.display="none"; $("app").style.display="block"; $("accountBar").style.display="flex";
+ $("auth").style.display="none"; $("app").style.display="flex"; $("accountBar").style.display="flex";
  $("userEmail").textContent=user.email || "حسابك";
 }
 async function signUp(){
