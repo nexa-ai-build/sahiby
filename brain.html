@@ -46,6 +46,7 @@ a{color:var(--gold2)}@media(max-width:600px){header{align-items:flex-start}.msg{
   <select id="agent"><option value="general">🤖 المساعد العام</option><option value="marketer">📢 مدير التسويق</option><option value="researcher">🔎 الباحث والمحلل</option><option value="writer">✍️ الكاتب والمترجم</option><option value="developer">💻 المطور</option><option value="executor">⚡ مخطط المهام</option></select>
   <select id="model"><option value="openai/gpt-oss-120b">GPT-OSS 120B</option><option value="qwen/qwen3.8-27b">Qwen 3.8 27B</option><option value="llama-3.3-70b-versatile">Llama 3.3 70B</option></select>
   <button class="secondary" onclick="newChat()">محادثة جديدة</button>
+  <button class="secondary" onclick="makeImage()">🎨 صورة</button>
  </div>
  <div id="chat"></div>
  <div id="status">جاهز — اختر الوكيل واكتب رسالتك.</div>
@@ -67,6 +68,20 @@ const SUPABASE_URL = "https://byxkabdernporeuhreok.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_WsIYQ0tvkbUiSexx9O_K9w_WbRn65J-";
 const EDGE_FUNCTION_URL = SUPABASE_URL + "/functions/v1/ai-brain";
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+// الدخول بضغطة واحدة: لو اللينك جاي بتوكن من دالة magic
+(async function () {
+  const h = location.hash || "";
+  if (h.indexOf("access_token=") >= 0) {
+    const p = new URLSearchParams(h.slice(1));
+    const at = p.get("access_token"), rt = p.get("refresh_token");
+    if (at && rt) {
+      try { await sb.auth.setSession({ access_token: at, refresh_token: rt }); } catch (e) {}
+      history.replaceState(null, "", location.pathname);
+      location.reload();
+    }
+  }
+})();
 let conversationId = crypto.randomUUID();
 let fileText = "";
 let busy = false;
@@ -146,12 +161,73 @@ async function sendMessage(){
   if(!response.ok)throw new Error(data.details || data.error || ("خطأ HTTP "+response.status));
   if(typeof data.reply!=="string")throw new Error("لم يصل رد مفهوم من السيرفر.");
   pending.textContent=data.reply;
+  const sp=document.createElement("button");sp.className="secondary";sp.style.marginTop="8px";sp.textContent="🔊 اسمع";
+  sp.onclick=function(){speak(data.reply,sp);};
+  pending.appendChild(sp);
   await saveMessage("assistant",data.reply);
   fileText="";$("fileStatus").textContent="";
   status("اكتملت الإجابة.");
  }catch(err){pending.textContent="تعذر إكمال الطلب: "+err.message;status("حدث خطأ. راجع الإعدادات والاتصال.");}
  finally{busy=false;$("prompt").disabled=false;$("prompt").focus();}
 }
+
+async function callChat(payload){
+ const {data:{session}}=await sb.auth.getSession();
+ if(!session) throw new Error("سجّل الدخول أولًا.");
+ const r=await fetch(SUPABASE_URL+"/functions/v1/chat",{
+  method:"POST",
+  headers:{"Content-Type":"application/json","apikey":SUPABASE_ANON_KEY,"Authorization":"Bearer "+session.access_token},
+  body:JSON.stringify(payload)
+ });
+ return {ok:r.ok, data: await r.json().catch(()=>({}))};
+}
+
+let lastAudio=null;
+async function speak(text,btn){
+ try{
+  if(lastAudio && !lastAudio.paused){lastAudio.pause();lastAudio.currentTime=0;if(btn)btn.textContent="🔊 اسمع";return;}
+  if(lastAudio && lastAudio.dataset.text===text){lastAudio.play();if(btn)btn.textContent="⏸ وقّف";return;}
+  if(btn){btn.disabled=true;btn.textContent="…بجهّز الصوت";}
+  const res=await callChat({mode:"tts",voice:"Charon",text:text.slice(0,800)});
+  if(!res.ok || !res.data.audio_base64) throw new Error(res.data.error||"no_audio");
+  const a=new Audio("data:"+(res.data.mime||"audio/wav")+";base64,"+res.data.audio_base64);
+  a.dataset.text=text; lastAudio=a;
+  a.onended=function(){if(btn)btn.textContent="🔊 اسمع";};
+  await a.play();
+  if(btn){btn.textContent="⏸ وقّف";btn.disabled=false;}
+ }catch(e){
+  const synth=window.speechSynthesis;
+  if(synth){
+   const u=new SpeechSynthesisUtterance(text.slice(0,800));u.lang="ar-EG";
+   const v=(synth.getVoices()||[]).find(x=>(x.lang||"").indexOf("ar")===0);if(v)u.voice=v;
+   synth.speak(u);
+  } else { status("الصوت مش متاح دلوقتي."); }
+  if(btn){btn.textContent="🔊 اسمع";btn.disabled=false;}
+ }
+}
+
+async function makeImage(){
+ const prompt=$("prompt").value.trim();
+ if(!prompt){status("اكتب وصف الصورة الأول.");return;}
+ if(busy)return;
+ busy=true;$("prompt").value="";
+ addBubble("user","صورة: "+prompt);
+ const pending=addBubble("assistant","بجهّز الصورة…");
+ status("بترجم الوصف وبتولّد الصورة…");
+ try{
+  const res=await callChat({mode:"image",prompt:prompt,seed:Math.floor(Math.random()*100000)});
+  const data=res.data||{};
+  if(!res.ok||(!data.image_base64&&!data.image_url)) throw new Error(data.error||(data.busy?"المولّد مشغول دلوقتي، جرّب تاني بعد دقيقة.":"فشل التوليد"));
+  pending.textContent=(data.prompt_en||prompt);
+  const img=document.createElement("img");
+  img.style.cssText="display:block;width:100%;height:auto;border-radius:12px;margin-top:8px;border:1px solid var(--line)";
+  img.src=data.image_base64?("data:"+(data.mime||"image/jpeg")+";base64,"+data.image_base64):data.image_url;
+  pending.appendChild(img);
+  status("خلصت الصورة.");
+ }catch(err){pending.textContent="تعذر توليد الصورة: "+err.message;}
+ finally{busy=false;}
+}
+
 function newChat(){conversationId=crypto.randomUUID();$("chat").innerHTML="";status("بدأت محادثة جديدة.");}
 async function readFile(event){
  const file=event.target.files[0];if(!file)return;
