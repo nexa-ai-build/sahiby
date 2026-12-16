@@ -749,6 +749,17 @@
     $("settings-openrouter-state").textContent = s.openrouter_key ? "محفوظ ✓" : "غير مضاف";
     $("settings-openrouter").placeholder = s.openrouter_key ? "•••••••• (محفوظ)" : "sk-or-…";
     $("settings-cf-id").value = s.cf_account_id || "";
+    var extras = [["tavily","tavily_key"],["deepgram","deepgram_key"],["ocrspace","ocrspace_key"],["hf","huggingface_key"],["llamaparse","llamaparse_key"]];
+    var have = [];
+    extras.forEach(function (pair) {
+      var el = $("settings-" + pair[0]);
+      if (!el) return;
+      var saved = !!(s[pair[1]] || "").trim();
+      el.placeholder = saved ? "•••••••• (محفوظ)" : el.placeholder.replace(" (محفوظ)", "");
+      if (saved) have.push(pair[0]);
+    });
+    var st = $("settings-extra-state");
+    if (st) st.textContent = have.length ? have.join(", ") : "مفيش مفاتيح";
     $("settings-cf-token").placeholder = s.cf_token ? "•••••••• (محفوظ)" : "token";
     $("settings-key").placeholder = s.gemini_key ? "•••••••• (محفوظ — اكتب مفتاح جديد للتغيير)" : "AIza…";
     $("settings-groq").placeholder = s.groq_key ? "•••••••• (محفوظ)" : "gsk_…";
@@ -819,6 +830,22 @@
     $("settings-cf-token").value = "";
     await loadSettings();
     toast("اتحفظت بيانات Cloudflare (هتشتغل لما الحساب يتأكد)");
+  }
+
+  async function saveExtras() {
+    var patch = { user_id: state.user.id, updated_at: new Date().toISOString() };
+    var map = [["settings-tavily","tavily_key"],["settings-deepgram","deepgram_key"],["settings-ocrspace","ocrspace_key"],["settings-hf","huggingface_key"],["settings-llamaparse","llamaparse_key"]];
+    var count = 0;
+    map.forEach(function (pair) {
+      var el = $(pair[0]);
+      if (el && el.value.trim()) { patch[pair[1]] = el.value.trim(); count++; }
+    });
+    if (!count) { toast("اكتب مفتاح واحد على الأقل."); return; }
+    var res = await sb.from("user_settings").upsert(patch, { onConflict: "user_id" });
+    if (res.error) { toast("تعذر الحفظ: " + res.error.message); return; }
+    map.forEach(function (pair) { var el = $(pair[0]); if (el) el.value = ""; });
+    await loadSettings();
+    toast("اتحفظ " + count + " مفتاح");
   }
 
   async function saveName() {
@@ -938,6 +965,7 @@
     on("btn-save-groq", "click", saveGroq);
     on("btn-save-openrouter", "click", saveOpenrouter);
     on("btn-save-cf", "click", saveCloudflare);
+    on("btn-save-extra", "click", saveExtras);
     on("btn-check-models", "click", checkModels);
     on("btn-save-model", "click", saveModel);
     on("btn-save-name", "click", saveName);
