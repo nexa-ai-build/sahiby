@@ -171,9 +171,23 @@ async function sendMessage(){
  finally{busy=false;$("prompt").disabled=false;$("prompt").focus();}
 }
 
+let auxConvId=null;
+async function auxConversation(){
+ if(auxConvId) return auxConvId;
+ try{
+  const r=await sb.from("conversations").select("id").order("updated_at",{ascending:false}).limit(1);
+  if(r.data && r.data.length){auxConvId=r.data[0].id;return auxConvId;}
+  const {data:{user}}=await sb.auth.getUser();
+  const ins=await sb.from("conversations").insert({user_id:user.id,title:"محادثة جديدة"}).select("id").single();
+  if(ins.data) auxConvId=ins.data.id;
+ }catch(e){}
+ return auxConvId;
+}
+
 async function callChat(payload){
  const {data:{session}}=await sb.auth.getSession();
  if(!session) throw new Error("سجّل الدخول أولًا.");
+ if(!payload.conversation_id){ const cid=await auxConversation(); if(cid) payload.conversation_id=cid; }
  const r=await fetch(SUPABASE_URL+"/functions/v1/chat",{
   method:"POST",
   headers:{"Content-Type":"application/json","apikey":SUPABASE_ANON_KEY,"Authorization":"Bearer "+session.access_token},
