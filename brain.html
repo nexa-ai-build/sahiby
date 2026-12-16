@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>صاحبي — مساعدك الذكي</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+:root{--bg:#070707;--panel:#11100d;--panel2:#19150f;--gold:#eab45f;--gold2:#ffdc9a;--text:#f8f1e3;--muted:#b7aa94;--line:#4a3820}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#21170c 0,#090909 48%,#050505 100%);color:var(--text);font-family:system-ui,Arial,sans-serif;min-height:100vh;display:flex;flex-direction:column}
+header{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:#090909eF}
+.brand{font-weight:800;color:var(--gold2);font-size:22px;letter-spacing:.3px}.sub{font-size:12px;color:var(--muted)}
+select,input,textarea,button{font:inherit}select,input{background:#17130e;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px}
+button{background:linear-gradient(135deg,#f1c477,#b77a2e);color:#1a1005;border:0;border-radius:11px;padding:10px 15px;font-weight:750;cursor:pointer}
+button.secondary{background:#1a1712;color:var(--gold2);border:1px solid var(--line)}button:disabled{opacity:.55;cursor:not-allowed}
+#auth{max-width:430px;width:calc(100% - 28px);margin:35px auto;padding:22px;background:var(--panel);border:1px solid var(--line);border-radius:18px}
+#auth input{width:100%;margin:7px 0}#app{display:none;width:100%;max-width:1000px;margin:auto;flex:1;min-height:0}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;padding:12px}.toolbar>*{font-size:13px}
+#chat{padding:12px 16px;min-height:48vh;max-height:65vh;overflow:auto}
+.msg{max-width:88%;padding:12px 14px;border-radius:15px;margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}
+.user{background:#6c471d;margin-left:auto;color:#fff8e9}.assistant{background:#15130f;border:1px solid var(--line);margin-right:auto}
+.composer{padding:12px 16px 18px;border-top:1px solid var(--line);background:#090909}
+#prompt{width:100%;min-height:75px;resize:vertical;background:#14110d;color:var(--text);border:1px solid var(--line);border-radius:13px;padding:12px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px;align-items:center}.hint{color:var(--muted);font-size:12px}
+#status{color:var(--gold2);font-size:12px;padding:0 16px 10px}
+a{color:var(--gold2)}@media(max-width:600px){header{align-items:flex-start}.msg{max-width:95%}#chat{max-height:none}}
+</style>
+</head>
+<body>
+<header>
+ <div><div class="brand">✦ صاحبي</div><div class="sub">مساعدك الذكي — مساحة عملك الخاصة</div></div>
+ <div id="accountBar" style="display:none;gap:8px;align-items:center"><span id="userEmail" class="sub"></span><button class="secondary" onclick="signOut()">خروج</button></div>
+</header>
+
+<section id="auth">
+ <h2 style="color:var(--gold2);margin-top:0">ابدأ مع صاحبي</h2>
+ <input id="email" type="email" placeholder="البريد الإلكتروني" autocomplete="email">
+ <input id="password" type="password" placeholder="كلمة المرور (8 أحرف على الأقل)" autocomplete="current-password">
+ <div class="actions"><button onclick="signIn()">دخول</button><button class="secondary" onclick="signUp()">إنشاء حساب</button></div>
+ <p id="authStatus" class="hint">أنشئ حسابك أول مرة، ثم سجّل الدخول.</p>
+</section>
+
+<main id="app">
+ <div class="toolbar">
+  <select id="agent"><option value="general">🤖 المساعد العام</option><option value="marketer">📢 مدير التسويق</option><option value="researcher">🔎 الباحث والمحلل</option><option value="writer">✍️ الكاتب والمترجم</option><option value="developer">💻 المطور</option><option value="executor">⚡ مخطط المهام</option></select>
+  <select id="model"><option value="openai/gpt-oss-120b">GPT-OSS 120B</option><option value="qwen/qwen3.8-27b">Qwen 3.8 27B</option><option value="llama-3.3-70b-versatile">Llama 3.3 70B</option></select>
+  <button class="secondary" onclick="newChat()">محادثة جديدة</button>
+ </div>
+ <div id="chat"></div>
+ <div id="status">جاهز — اختر الوكيل واكتب رسالتك.</div>
+ <div class="composer">
+  <textarea id="prompt" placeholder="اكتب سؤالك أو المهمة هنا..."></textarea>
+  <div class="actions">
+   <button onclick="sendMessage()">إرسال</button>
+   <button class="secondary" onclick="document.getElementById('file').click()">إرفاق PDF/TXT/MD</button>
+   <input id="file" type="file" accept=".pdf,.txt,.md" hidden onchange="readFile(event)">
+   <button class="secondary" onclick="voiceInput()">🎙️ صوت</button>
+   <label class="hint"><input id="search" type="checkbox"> بحث ويب (يتطلب Tavily)</label>
+   <span id="fileStatus" class="hint"></span>
+  </div>
+ </div>
+</main>
+
+<script>
+const SUPABASE_URL = "https://byxkabdernporeuhreok.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_WsIYQ0tvkbUiSexx9O_K9w_WbRn65J-";
+const EDGE_FUNCTION_URL = SUPABASE_URL + "/functions/v1/ai-brain";
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+let conversationId = crypto.randomUUID();
+let fileText = "";
+let busy = false;
+
+const $ = id => document.getElementById(id);
+function status(message){ $("status").textContent = message; }
+function authStatus(message){ $("authStatus").textContent = message; }
+
+async function restoreSession(){
+ const {data:{session}} = await sb.auth.getSession();
+ if(session) showApp(session.user);
+}
+function showApp(user){
+ $("auth").style.display="none"; $("app").style.display="block"; $("accountBar").style.display="flex";
+ $("userEmail").textContent=user.email || "حسابك";
+}
+async function signUp(){
+ const email=$("email").value.trim(), password=$("password").value;
+ if(!email || password.length<8){authStatus("أدخل بريدًا صحيحًا وكلمة مرور من 8 أحرف على الأقل.");return;}
+ authStatus("جارٍ إنشاء الحساب...");
+ const {error}=await sb.auth.signUp({email,password});
+ authStatus(error ? error.message : "تم إرسال طلب التسجيل. افحص بريدك لتأكيد الحساب إذا طُلب ذلك، ثم سجّل الدخول.");
+}
+async function signIn(){
+ const email=$("email").value.trim(), password=$("password").value;
+ authStatus("جارٍ تسجيل الدخول...");
+ const {data,error}=await sb.auth.signInWithPassword({email,password});
+ if(error){authStatus(error.message);return;}
+ showApp(data.user); await loadHistory();
+}
+async function signOut(){await sb.auth.signOut();location.reload();}
+sb.auth.onAuthStateChange((_event,session)=>{if(session)showApp(session.user);});
+
+function addBubble(role,text){
+ const div=document.createElement("div"); div.className="msg "+role;
+ // textContent يمنع إدخال HTML غير موثوق داخل الصفحة.
+ div.textContent=text;
+ $("chat").appendChild(div); $("chat").scrollTop=$("chat").scrollHeight;
+ return div;
+}
+async function loadHistory(){
+ const {data,error}=await sb.from("conversations").select("role,content,conversation_id")
+  .eq("conversation_id",conversationId).order("created_at",{ascending:true}).limit(50);
+ if(error){status("تعذر تحميل سجل المحادثة: "+error.message);return;}
+ $("chat").innerHTML="";
+ (data||[]).forEach(m=>addBubble(m.role==="user"?"user":"assistant",m.content));
+}
+async function saveMessage(role,content){
+ const {data:{user}}=await sb.auth.getUser();
+ if(!user) throw new Error("انتهت جلسة الدخول. سجّل الدخول مرة أخرى.");
+ const {error}=await sb.from("conversations").insert({
+  user_id:user.id,conversation_id:conversationId,agent_role:$("agent").value,role,content
+ });
+ if(error) throw error;
+}
+async function sendMessage(){
+ if(busy)return;
+ const message=$("prompt").value.trim(); if(!message)return;
+ const {data:{session}}=await sb.auth.getSession();
+ if(!session){status("سجّل الدخول أولًا.");return;}
+ if(message.length>12000){status("الرسالة طويلة جدًا؛ اختصرها.");return;}
+ if($("agent").value==="executor" && !confirm("هذا الوكيل يضع خطة فقط ولا ينفذ إجراءً خارجيًا. هل تريد إرسال المهمة؟"))return;
+ busy=true; $("prompt").value=""; $("prompt").disabled=true;
+ addBubble("user",message); const pending=addBubble("assistant","جاري التفكير...");
+ status("جارٍ الاتصال بمزود الذكاء الاصطناعي...");
+ try{
+  await saveMessage("user",message);
+  const {data:historyData}=await sb.from("conversations").select("role,content")
+   .eq("conversation_id",conversationId).order("created_at",{ascending:true}).limit(10);
+  const history=(historyData||[]).slice(0,-1).map(m=>({role:m.role,content:m.content}));
+  const response=await fetch(EDGE_FUNCTION_URL,{
+   method:"POST",
+   headers:{"Content-Type":"application/json","Authorization":"Bearer "+session.access_token,"apikey":SUPABASE_ANON_KEY},
+   body:JSON.stringify({message,history,agent:$("agent").value,model:$("model").value,useSearch:$("search").checked,fileText})
+  });
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.details || data.error || ("خطأ HTTP "+response.status));
+  if(typeof data.reply!=="string")throw new Error("لم يصل رد مفهوم من السيرفر.");
+  pending.textContent=data.reply;
+  await saveMessage("assistant",data.reply);
+  fileText="";$("fileStatus").textContent="";
+  status("اكتملت الإجابة.");
+ }catch(err){pending.textContent="تعذر إكمال الطلب: "+err.message;status("حدث خطأ. راجع الإعدادات والاتصال.");}
+ finally{busy=false;$("prompt").disabled=false;$("prompt").focus();}
+}
+function newChat(){conversationId=crypto.randomUUID();$("chat").innerHTML="";status("بدأت محادثة جديدة.");}
+async function readFile(event){
+ const file=event.target.files[0];if(!file)return;
+ $("fileStatus").textContent="جارٍ قراءة "+file.name;
+ try{
+  if(file.size>5*1024*1024)throw new Error("الحد الأقصى للملف 5 ميجابايت.");
+  if(file.type==="application/pdf" || file.name.toLowerCase().endsWith(".pdf")){
+   const pdfjs=window.pdfjsLib;
+   if(!pdfjs)throw new Error("تعذرت مكتبة قراءة PDF.");
+   pdfjs.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+   const pdf=await pdfjs.getDocument({data:await file.arrayBuffer()}).promise;
+   let text="";
+   for(let i=1;i<=pdf.numPages;i++){const page=await pdf.getPage(i);const c=await page.getTextContent();text+=c.items.map(x=>x.str).join(" ")+"\n";}
+   fileText=text.slice(0,12000);
+  }else{fileText=(await file.text()).slice(0,12000);}
+  $("fileStatus").textContent="تم تجهيز النص: "+file.name+" (يُرسل عند الطلب التالي)";
+ }catch(err){fileText="";$("fileStatus").textContent=err.message;}
+ event.target.value="";
+}
+function voiceInput(){
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){alert("الإدخال الصوتي غير مدعوم في هذا المتصفح.");return;}
+ const rec=new SR();rec.lang="ar-EG";rec.onresult=e=>{$("prompt").value=e.results[0][0].transcript;};rec.start();
+}
+$("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendMessage();}});
+restoreSession();
+</script>
+</body>
+</html>
