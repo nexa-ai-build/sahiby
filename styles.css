@@ -476,3 +476,36 @@ select {
 }
 .file-actions { display: flex; gap: 10px; align-items: center; flex: 0 0 auto; }
 .sheet-note { margin: 0 16px 8px; font-size: 12.5px; color: var(--muted); line-height: 1.7; }
+
+.topbar-actions { display: flex; gap: 6px; }
+
+/* ---------- أدوات المرحلة ٣ ---------- */
+.tool-btn { flex: 0 0 38px; width: 38px; height: 38px; font-size: 15px; }
+.tool-btn.is-active {
+  border-color: var(--gold);
+  background: rgba(217, 180, 91, 0.18);
+  box-shadow: 0 0 0 2px rgba(217, 180, 91, 0.12);
+}
+.composer { gap: 6px; }
+.bubble a { color: #f5e3a8; text-decoration: underline; word-break: break-all; }
+.msg-assistant .bubble a { color: var(--gold-2); }
+.gen-img {
+  display: block;
+  width: 100%;
+  max-width: 260px;
+  border-radius: 12px;
+  border: 1px solid var(--gold-dim);
+  margin-top: 6px;
+}
+.bubble .speak-btn {
+  display: inline-block;
+  margin-top: 6px;
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  border-radius: 9px;
+  font-size: 11.5px;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+.bubble .speak-btn:disabled { opacity: .5; cursor: default; }
