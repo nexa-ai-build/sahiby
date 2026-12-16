@@ -222,22 +222,55 @@
     btn.className = "speak-btn";
     btn.textContent = "🔊 اسمع";
     var synth = window.speechSynthesis;
-    if (!synth || typeof window.SpeechSynthesisUtterance !== "function") {
-      btn.disabled = true;
-      btn.title = "المتصفح ده مش بيدعم قراءة النص بصوت";
-      btn.textContent = "🔇 الصوت مش مدعوم";
-    }
-    btn.addEventListener("click", function () {
-      if (!synth) return;
+    var audio = null;
+
+    function fallbackSpeak() {
+      if (!synth || typeof window.SpeechSynthesisUtterance !== "function") return false;
+      var v = (synth.getVoices() || []).find(function (x) { return (x.lang || "").indexOf("ar") === 0; });
+      if (!v) return false;
       synth.cancel();
       var u = new window.SpeechSynthesisUtterance(text.slice(0, 1200));
       u.lang = "ar-EG";
-      var v = (synth.getVoices() || []).find(function (x) { return (x.lang || "").indexOf("ar") === 0; });
-      if (v) u.voice = v;
+      u.voice = v;
       synth.speak(u);
+      return true;
+    }
+
+    btn.addEventListener("click", async function () {
+      if (audio && !audio.paused) { audio.pause(); audio.currentTime = 0; btn.textContent = "🔊 اسمع"; return; }
+      if (audio) { audio.play(); btn.textContent = "⏸ وقّف"; return; }
+      btn.disabled = true;
+      btn.textContent = "…بجهّز الصوت";
+      try {
+        var sres = await sb.auth.getSession();
+        var stok = sres.data.session ? sres.data.session.access_token : "";
+        var res = await fetch(CFG.SUPABASE_URL + "/functions/v1/" + (CFG.FUNCTION_NAME || "chat"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "apikey": CFG.SUPABASE_ANON_KEY, "Authorization": "Bearer " + stok },
+          body: JSON.stringify({ mode: "tts", text: text.slice(0, 800), conversation_id: state.conversationId })
+        });
+        var j = res.ok ? await res.json() : null;
+        if (j && j.audio_base64) {
+          audio = new Audio("data:" + (j.mime || "audio/wav") + ";base64," + j.audio_base64);
+          audio.addEventListener("ended", function () { btn.textContent = "🔊 اسمع"; });
+          await audio.play();
+          btn.textContent = "⏸ وقّف";
+          btn.disabled = false;
+          return;
+        }
+      } catch (e) { /* احتياطي */ }
+      btn.disabled = false;
+      if (!fallbackSpeak()) {
+        btn.textContent = "🔇 الصوت مش متاح";
+        btn.title = "مفيش صوت عربي متاح دلوقتي";
+        setTimeout(function () { btn.textContent = "🔊 اسمع"; }, 2500);
+        return;
+      }
+      btn.textContent = "🔊 اسمع";
     });
     bubble.appendChild(btn);
   }
+
 
   function imageUrlFor(prompt, seed) {
     return "https://image.pollinations.ai/prompt/" + encodeURIComponent(prompt.slice(0, 400)) +
@@ -569,34 +602,80 @@
   }
 
 
-  function startMic() {
-    var Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var micState = { rec: null, chunks: [], active: false };
+
+  async function startMic() {
     var btn = $("btn-mic");
-    if (!Rec) {
-      if (btn) { btn.disabled = true; btn.title = "المتصفح مش بيدعم تحويل الكلام لنص"; }
-      toast("المتصفح ده مش بيدعم تحويل الكلام لنص. جرّب Chrome أو افتح من الكمبيوتر.");
+    if (micState.active) { stopMic(); return; }
+    if (!navigator.mediaDevices || !window.MediaRecorder) {
+      if (btn) { btn.disabled = true; btn.title = "المتصفح مش بيدعم التسجيل"; }
+      toast("المتصفح ده مش بيدعم التسجيل. افتح من Chrome على الموبايل.");
       return;
     }
     try {
-      var rec = new Rec();
-      rec.lang = "ar-EG";
-      rec.interimResults = false;
-      rec.maxAlternatives = 1;
-      if (btn) btn.classList.add("is-active");
-      rec.onresult = function (e) {
-        var t = e.results[0][0].transcript;
-        var input = $("input");
-        input.value = (input.value + " " + t).trim();
-        autoGrow();
+      var stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      var mime = window.MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
+      var rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      micState.rec = rec;
+      micState.chunks = [];
+      micState.active = true;
+      if (btn) { btn.classList.add("is-active"); btn.textContent = "⏹ وقّف"; }
+      rec.ondataavailable = function (e) { if (e.data && e.data.size) micState.chunks.push(e.data); };
+      rec.onstop = async function () {
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        micState.active = false;
+        if (btn) { btn.classList.remove("is-active"); btn.textContent = "صوت"; }
+        var blob = new Blob(micState.chunks, { type: rec.mimeType || "audio/webm" });
+        if (!blob.size) return;
+        toast("بفرّغ الكلام…");
+        try {
+          var b64 = await blobToBase64(blob);
+          var sres = await sb.auth.getSession();
+          var stok = sres.data.session ? sres.data.session.access_token : "";
+          var res = await fetch(CFG.SUPABASE_URL + "/functions/v1/" + (CFG.FUNCTION_NAME || "chat"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "apikey": CFG.SUPABASE_ANON_KEY, "Authorization": "Bearer " + stok },
+            body: JSON.stringify({ mode: "stt", audio_base64: b64, audio_mime: blob.type || "audio/webm", conversation_id: state.conversationId })
+          });
+          var j = res.ok ? await res.json() : null;
+          var txt = j && j.text ? String(j.text).trim() : "";
+          if (txt) {
+            var input = $("input");
+            input.value = (input.value + " " + txt).trim();
+            autoGrow();
+            toast("اتكتب اللي قلته");
+          } else {
+            toast("مقدرتش أسمع كلام واضح. جرّب تاني.");
+          }
+        } catch (e) {
+          toast("حصلت مشكلة في تحويل الكلام.");
+        }
       };
-      rec.onerror = function () { toast("مقدرتش أسمع الكلام. جرّب تاني."); };
-      rec.onend = function () { if (btn) btn.classList.remove("is-active"); };
       rec.start();
-      toast("بتسمعك… اتكلم");
+      toast("بتسجّل… دوس تاني لما تخلص");
     } catch (e) {
-      toast("مش قادر أفتح الميكروفون.");
+      micState.active = false;
+      if (btn) { btn.classList.remove("is-active"); btn.textContent = "صوت"; }
+      toast("مش قادر أفتح الميكروفون. اسمح للموقع بالميكروفون.");
     }
   }
+
+  function stopMic() {
+    if (micState.rec && micState.rec.state !== "inactive") micState.rec.stop();
+  }
+
+  function blobToBase64(blob) {
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader();
+      fr.onload = function () {
+        var s = String(fr.result || "");
+        resolve(s.indexOf(",") >= 0 ? s.split(",")[1] : s);
+      };
+      fr.onerror = reject;
+      fr.readAsDataURL(blob);
+    });
+  }
+
 
   async function extractMemory() {
     try {
