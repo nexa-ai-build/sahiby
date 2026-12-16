@@ -108,7 +108,7 @@ function addBubble(role,text){
  return div;
 }
 async function loadHistory(){
- const {data,error}=await sb.from("conversations").select("role,content,conversation_id")
+ const {data,error}=await sb.from("chat_log").select("role,content,conversation_id")
   .eq("conversation_id",conversationId).order("created_at",{ascending:true}).limit(50);
  if(error){status("تعذر تحميل سجل المحادثة: "+error.message);return;}
  $("chat").innerHTML="";
@@ -117,7 +117,7 @@ async function loadHistory(){
 async function saveMessage(role,content){
  const {data:{user}}=await sb.auth.getUser();
  if(!user) throw new Error("انتهت جلسة الدخول. سجّل الدخول مرة أخرى.");
- const {error}=await sb.from("conversations").insert({
+ const {error}=await sb.from("chat_log").insert({
   user_id:user.id,conversation_id:conversationId,agent_role:$("agent").value,role,content
  });
  if(error) throw error;
@@ -134,7 +134,7 @@ async function sendMessage(){
  status("جارٍ الاتصال بمزود الذكاء الاصطناعي...");
  try{
   await saveMessage("user",message);
-  const {data:historyData}=await sb.from("conversations").select("role,content")
+  const {data:historyData}=await sb.from("chat_log").select("role,content")
    .eq("conversation_id",conversationId).order("created_at",{ascending:true}).limit(10);
   const history=(historyData||[]).slice(0,-1).map(m=>({role:m.role,content:m.content}));
   const response=await fetch(EDGE_FUNCTION_URL,{
