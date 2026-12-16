@@ -220,6 +220,7 @@ input:focus, textarea:focus { border-color: var(--gold-dim); box-shadow: 0 0 0 3
 .messages {
   flex: 1 1 auto;
   min-height: 0;
+  justify-content: flex-start;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   padding: 16px 14px 8px;
@@ -233,6 +234,7 @@ input:focus, textarea:focus { border-color: var(--gold-dim); box-shadow: 0 0 0 3
 .msg-assistant { justify-content: flex-end; }
 .bubble {
   max-width: 84%;
+  overflow: hidden;
   padding: 11px 14px;
   border-radius: 16px;
   font-size: 14.5px;
@@ -293,6 +295,9 @@ input:focus, textarea:focus { border-color: var(--gold-dim); box-shadow: 0 0 0 3
   flex: 1 1 auto;
   resize: none;
   max-height: 120px;
+  overflow-y: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   line-height: 1.6;
   padding: 11px 14px;
   border-radius: 16px;
@@ -501,7 +506,8 @@ select {
 .gen-img {
   display: block;
   width: 100%;
-  max-width: 260px;
+  height: auto;
+  max-width: 100%;
   border-radius: 12px;
   border: 1px solid var(--gold-dim);
   margin-top: 6px;
@@ -536,3 +542,6 @@ select {
 .prov-badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 8px; white-space: nowrap; }
 .prov-badge.on { color: #1a1408; background: linear-gradient(135deg, #f3d98b, #c99f45); }
 .prov-badge.off { color: var(--muted); border: 1px solid var(--line); }
+
+.composer textarea::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.bubble img { display: block; width: 100%; height: auto; border-radius: 12px; }
