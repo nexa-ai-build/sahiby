@@ -512,7 +512,21 @@
     var seed = Math.floor(Math.random() * 100000);
     var shown = "صورة: " + prompt;
     var stored = "[image] " + prompt + "|" + seed;
-    var url = imageUrlFor(prompt, seed);
+    var url = "";
+    try {
+      var sres = await sb.auth.getSession();
+      var stok = sres.data.session ? sres.data.session.access_token : "";
+      var ires = await fetch(CFG.SUPABASE_URL + "/functions/v1/" + (CFG.FUNCTION_NAME || "chat"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "apikey": CFG.SUPABASE_ANON_KEY, "Authorization": "Bearer " + stok },
+        body: JSON.stringify({ mode: "image", prompt: prompt, seed: seed, conversation_id: state.conversationId })
+      });
+      if (ires.ok) {
+        var ij = await ires.json();
+        if (ij && ij.image_url) url = ij.image_url;
+      }
+    } catch (e) { /* نكمل بالرابط المباشر */ }
+    if (!url) url = imageUrlFor(prompt, seed);
 
     state.messages.push({ role: "user", content: shown, created_at: new Date().toISOString() });
     appendBubble("user", shown);
