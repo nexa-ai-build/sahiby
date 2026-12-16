@@ -298,6 +298,10 @@ input:focus, textarea:focus { border-color: var(--gold-dim); box-shadow: 0 0 0 3
   overflow-y: auto;
   scrollbar-width: none;
   -ms-overflow-style: none;
+  min-height: 46px;
+  box-sizing: border-box;
+  padding-top: 10px;
+  padding-bottom: 10px;
   line-height: 1.6;
   padding: 11px 14px;
   border-radius: 16px;
