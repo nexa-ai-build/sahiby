@@ -808,6 +808,7 @@
     if (res.error) { toast("تعذر حفظ المفتاح: " + res.error.message); return; }
     $("settings-groq").value = "";
     await loadSettings();
+    loadProviders();
     toast("اتحفظ مفتاح Groq كبديل تلقائي");
   }
 
@@ -865,6 +866,45 @@
     toast(val ? "الموديل: " + val : "الموديل: تلقائي");
   }
 
+  async function loadProviders() {
+    var box = $("provider-status");
+    if (!box) return;
+    try {
+      var sessionRes = await sb.auth.getSession();
+      var token = sessionRes.data.session ? sessionRes.data.session.access_token : "";
+      var res = await fetch(CFG.SUPABASE_URL + "/functions/v1/" + (CFG.FUNCTION_NAME || "chat"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "apikey": CFG.SUPABASE_ANON_KEY, "Authorization": "Bearer " + token },
+        body: JSON.stringify({ mode: "providers" })
+      });
+      if (!res.ok) { box.innerHTML = '<p class="mem-empty">تعذر جلب الحالة</p>'; return; }
+      var data = await res.json();
+      box.innerHTML = "";
+      (data.providers || []).forEach(function (p) {
+        var row = document.createElement("div");
+        row.className = "prov-item";
+        var left = document.createElement("span");
+        left.className = "prov-name";
+        left.textContent = p.name;
+        var use = document.createElement("span");
+        use.className = "prov-use";
+        use.textContent = p.use || "";
+        var right = document.createElement("span");
+        right.className = "prov-badge " + (p.active ? "on" : "off");
+        right.textContent = p.active ? "مفعّل" : "معطّل — محتاج مفتاح";
+        var nameWrap = document.createElement("span");
+        nameWrap.appendChild(left);
+        nameWrap.appendChild(document.createTextNode(" "));
+        nameWrap.appendChild(use);
+        row.appendChild(nameWrap);
+        row.appendChild(right);
+        box.appendChild(row);
+      });
+    } catch (e) {
+      box.innerHTML = '<p class="mem-empty">تعذر جلب الحالة</p>';
+    }
+  }
+
   async function checkModels() {
     try {
       var sessionRes = await sb.auth.getSession();
@@ -899,6 +939,7 @@
     var prof = await sb.from("profiles").select("display_name").eq("id", state.user.id).maybeSingle();
     state.displayName = prof.data && prof.data.display_name ? prof.data.display_name : "";
     await Promise.all([loadSettings(), loadConversations(), loadMemories(), loadFiles(), loadAgents()]);
+    loadProviders();
     if (state.conversations.length) {
       await openConversation(state.conversations[0].id);
     } else {
