@@ -10,7 +10,7 @@
 <script>
 // امنع أي نسخة قديمة محفوظة على الجهاز: امسح service worker والكاش مرة واحدة في كل جلسة.
 if('serviceWorker' in navigator){navigator.serviceWorker.getRegistrations().then(rs=>rs.forEach(r=>r.unregister())).catch(()=>{});}
-const BUILD="106";
+const BUILD="107";
 // تحديث ذاتي: لو الملف المنشور أحدث من النسخة المحمّلة، نعيد التحميل بكويري جديد (تجاوز كاش GitHub Pages).
 fetch("build.txt?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"").then(v=>{v=(v||"").trim();if(v&&v!==BUILD&&location.search.indexOf("b="+v)<0){location.replace(location.pathname+"?b="+v);}}).catch(()=>{});
 if(window.caches && !sessionStorage.getItem('sahiby_purged')){caches.keys().then(ks=>Promise.all(ks.map(k=>caches.delete(k)))).then(()=>sessionStorage.setItem('sahiby_purged','1')).catch(()=>{});}
@@ -70,7 +70,7 @@ html,body{scrollbar-width:thin;scrollbar-color:#4a3820 #0a0a0a}
   <select id="model"><option value="openai/gpt-oss-120b">GPT-OSS 120B</option><option value="qwen/qwen3.8-27b">Qwen 3.8 27B</option><option value="llama-3.3-70b-versatile">Llama 3.3 70B</option></select>
   <div class="row"><button class="secondary" onclick="newChat()">محادثة جديدة</button><button class="secondary" onclick="menuVoice()">🎙️ إدخال صوتي</button></div>
   <div class="hint">الصور والبحث بيتفعّلوا لوحدهم من كلامك. الملفات من أيقونة 📎.</div>
-  <div class="hint" id="appVersion" style="text-align:center;opacity:.65;margin-top:4px">الإصدار 106</div>
+  <div class="hint" id="appVersion" style="text-align:center;opacity:.65;margin-top:4px">الإصدار 107</div>
  </div>
 </div>
 
@@ -163,7 +163,7 @@ async function signIn(){
  if(error){authStatus(error.message);return;}
  showApp(data.user); await loadHistory();
 }
-async function signOut(){await sb.auth.signOut();location.reload();}
+async function signOut(){await sb.auth.signOut({scope:"local"});location.reload();}
 const pwRow=$("prewarmSpeech"); if(pwRow) pwRow.addEventListener("change",e=>{
  if(!voiceUserId)return;
  if(e.target.checked && !confirm("التحضير التلقائي ممكن يبعت أول ٢٠٠ حرف من الردود الجديدة لمزود الصوت ويستهلك من الحصة المجانية. تشغّله؟")) e.target.checked=false;
@@ -173,14 +173,24 @@ const pwRow=$("prewarmSpeech"); if(pwRow) pwRow.addEventListener("change",e=>{
 sb.auth.onAuthStateChange((_event,session)=>{if(session)showApp(session.user);});
 
 function renderRich(el,text){
- const re=/\[([^\]]{1,200})\]\((https?:\/\/[^\s)]+)\)/g; let last=0,m;
- while((m=re.exec(text))){
-  if(m.index>last) el.appendChild(document.createTextNode(text.slice(last,m.index)));
-  const a=document.createElement("a");a.href=m[2];a.textContent=m[1];a.target="_blank";a.rel="noopener noreferrer";
-  a.style.color="var(--gold2)";a.style.textDecoration="underline";
-  el.appendChild(a); last=m.index+m[0].length;
+ // ماركداون خفيف: **عريض** + روابط [عنوان](رابط). أي نجوم/هاشتاج فاضلة بتتشال.
+ const clean=String(text||"")
+  .replace(/^\s{0,3}#{1,6}\s*/gm,"")
+  .replace(/^\s*[-*•]\s+/gm,"• ");
+ const re=/\*\*([^*\n]{1,200})\*\*|\[([^\]]{1,200})\]\((https?:\/\/[^\s)]+)\)/g;
+ let last=0,m;
+ while((m=re.exec(clean))){
+  if(m.index>last) el.appendChild(document.createTextNode(clean.slice(last,m.index)));
+  if(m[1]!==undefined){
+   const b=document.createElement("strong");b.textContent=m[1];b.style.color="var(--gold2)";el.appendChild(b);
+  }else{
+   const a=document.createElement("a");a.href=m[3];a.textContent=m[2];a.target="_blank";a.rel="noopener noreferrer";
+   a.style.color="var(--gold2)";a.style.textDecoration="underline";
+   el.appendChild(a);
+  }
+  last=m.index+m[0].length;
  }
- if(last<text.length) el.appendChild(document.createTextNode(text.slice(last)));
+ if(last<clean.length) el.appendChild(document.createTextNode(clean.slice(last)));
 }
 function addBubble(role,text){
  const div=document.createElement("div"); div.className="msg "+role;
