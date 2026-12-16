@@ -4,11 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>صاحبي — مساعدك الذكي</title>
+<link rel="preload" href="fonts/cairo-arabic.woff2" as="font" type="font/woff2" crossorigin>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <style>
+@font-face{font-family:"Cairo";font-style:normal;font-weight:200 1000;font-display:swap;src:url("fonts/cairo-arabic.woff2") format("woff2");}
+@font-face{font-family:"Cairo";font-style:normal;font-weight:200 1000;font-display:swap;src:url("fonts/cairo-latin.woff2") format("woff2");}
+</style>
+<style>
 :root{--bg:#070707;--panel:#11100d;--panel2:#19150f;--gold:#eab45f;--gold2:#ffdc9a;--text:#f8f1e3;--muted:#b7aa94;--line:#4a3820}
-*{box-sizing:border-box}html,body{height:100%;overflow:hidden}body{margin:0;background:radial-gradient(ellipse at top,#21170c 0,#090909 48%,#050505 100%);color:var(--text);font-family:system-ui,Arial,sans-serif;min-height:100vh;display:flex;flex-direction:column}
+*{box-sizing:border-box}html,body{height:100%;overflow:hidden}body{margin:0;background:radial-gradient(ellipse at top,#21170c 0,#090909 48%,#050505 100%);color:var(--text);font-family:"Cairo",system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;min-height:100vh;display:flex;flex-direction:column}
 header{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:#090909eF}
 .brand{font-weight:800;color:var(--gold2);font-size:22px;letter-spacing:.3px}.sub{font-size:12px;color:var(--muted)}
 select,input,textarea,button{font:inherit}select,input{background:#17130e;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px}
