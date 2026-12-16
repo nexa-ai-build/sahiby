@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>صاحبي — دخول</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <section class="screen screen-auth">
+    <div class="auth-wrap">
+      <div class="brand">
+        <div class="brand-mark">ص</div>
+        <h1 class="brand-name">صاحبي</h1>
+        <p class="brand-tag" id="msg">بندخّلك على حسابك…</p>
+      </div>
+    </div>
+  </section>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script>
+  (async function () {
+    var msg = document.getElementById("msg");
+    try {
+      var sb = window.supabase.createClient(window.SANAD_CONFIG.SUPABASE_URL, window.SANAD_CONFIG.SUPABASE_ANON_KEY, {
+        auth: { detectSessionInUrl: true, persistSession: true, autoRefreshToken: true }
+      });
+      var tries = 0;
+      var done = false;
+      while (tries < 20 && !done) {
+        var res = await sb.auth.getSession();
+        if (res.data && res.data.session) {
+          done = true;
+          window.location.replace("./");
+          return;
+        }
+        await new Promise(function (r) { setTimeout(r, 250); });
+        tries++;
+      }
+      if (!done) {
+        msg.textContent = "اللينك ده انتهت صلاحيته أو استُخدم قبل كده. اطلب لينك دخول جديد.";
+      }
+    } catch (e) {
+      msg.textContent = "حصلت مشكلة في الدخول. جرّب تفتح اللينك تاني.";
+    }
+  })();
+</script>
+</body>
+</html>
