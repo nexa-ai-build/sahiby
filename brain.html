@@ -70,7 +70,7 @@ html,body{scrollbar-width:thin;scrollbar-color:#4a3820 #0a0a0a}
    <input id="file" type="file" accept=".pdf,.txt,.md" hidden onchange="readFile(event)">
    <button class="secondary" onclick="voiceInput()">🎙️ صوت</button>
    <label class="hint"><input id="search" type="checkbox"> بحث ويب</label>
-   <label class="hint" title="لو فعلتها، الردود الجديدة ممكن تتبعت لمزود الصوت قبل ما تضغط اسمع."><input id="prewarmSpeech" type="checkbox"> جهّز الصوت تلقائيًا</label>
+   <label class="hint" id="prewarmRow" hidden style="display:none" title=""><input id="prewarmSpeech" type="checkbox"> جهّز الصوت تلقائيًا</label>
    <span id="fileStatus" class="hint"></span>
   </div>
  </div>
@@ -98,7 +98,7 @@ async function restoreSession(){
 let voiceUserId="";
 function showApp(user){
  voiceUserId=user.id;
- $("prewarmSpeech").checked=localStorage.getItem("sahiby_audio_opt_in:"+user.id)==="yes";
+ const pw=$("prewarmSpeech"); if(pw) pw.checked=localStorage.getItem("sahiby_audio_opt_in:"+user.id)==="yes";
  loadHistory().catch(()=>{});
  $("auth").style.display="none"; $("app").style.display="flex"; $("accountBar").style.display="flex";
  $("userEmail").textContent=user.email || "حسابك";
@@ -130,7 +130,7 @@ async function signIn(){
  showApp(data.user); await loadHistory();
 }
 async function signOut(){await sb.auth.signOut();location.reload();}
-$("prewarmSpeech").addEventListener("change",e=>{
+const pwRow=$("prewarmSpeech"); if(pwRow) pwRow.addEventListener("change",e=>{
  if(!voiceUserId)return;
  if(e.target.checked && !confirm("التحضير التلقائي ممكن يبعت أول ٢٠٠ حرف من الردود الجديدة لمزود الصوت ويستهلك من الحصة المجانية. تشغّله؟")) e.target.checked=false;
  if(e.target.checked)localStorage.setItem("sahiby_audio_opt_in:"+voiceUserId,"yes");
@@ -138,10 +138,20 @@ $("prewarmSpeech").addEventListener("change",e=>{
 });
 sb.auth.onAuthStateChange((_event,session)=>{if(session)showApp(session.user);});
 
+function renderRich(el,text){
+ const re=/\[([^\]]{1,200})\]\((https?:\/\/[^\s)]+)\)/g; let last=0,m;
+ while((m=re.exec(text))){
+  if(m.index>last) el.appendChild(document.createTextNode(text.slice(last,m.index)));
+  const a=document.createElement("a");a.href=m[2];a.textContent=m[1];a.target="_blank";a.rel="noopener noreferrer";
+  a.style.color="var(--gold2)";a.style.textDecoration="underline";
+  el.appendChild(a); last=m.index+m[0].length;
+ }
+ if(last<text.length) el.appendChild(document.createTextNode(text.slice(last)));
+}
 function addBubble(role,text){
  const div=document.createElement("div"); div.className="msg "+role;
  // textContent يمنع إدخال HTML غير موثوق داخل الصفحة.
- div.textContent=text;
+ renderRich(div,text);
  $("chat").appendChild(div); $("chat").scrollTop=$("chat").scrollHeight;
  return div;
 }
@@ -186,9 +196,9 @@ async function sendMessage(){
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(data.details || data.error || ("خطأ HTTP "+response.status));
   if(typeof data.reply!=="string")throw new Error("لم يصل رد مفهوم من السيرفر.");
-  pending.textContent=data.reply;
+  pending.textContent="";renderRich(pending,data.reply);
   attachSpeak(pending,data.reply);
-  if($("prewarmSpeech").checked && !localArabicVoice() && !warmJob) {
+  if($("prewarmSpeech")?.checked && !localArabicVoice() && !warmJob) {
    warmJob=prepareWav(voiceText(data.reply)).catch(()=>{}).finally(()=>{warmJob=null;});
   }
   await saveMessage("assistant",data.reply);
